@@ -69,7 +69,7 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.150", features = ["float_roundtrip"] }
 subtle = "2"
 thiserror = "2.0.18"
-uniffi = { version = "0.32.0", features = ["tokio"] }
+uniffi = { version = "0.33.0", features = ["tokio"] }
 uniffi-bindgen-java = { version = "0.5.2", optional = true }
 z85 = "3.0.7"
 
