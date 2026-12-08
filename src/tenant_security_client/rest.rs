@@ -95,7 +95,7 @@ impl From<TspErrorResponse> for AlloyError {
     fn from(value: TspErrorResponse) -> Self {
         let error_variant = TenantSecurityProxyError::code_to_error(value.code);
         AlloyError::TspError {
-            msg: error_variant.to_string(),
+            msg: value.message,
             error: error_variant,
             http_code: 0, // this impl is for the `failures` half of batch responses from the TSP, and the TSP doesn't send a status
             tsp_code: value.code,
@@ -210,6 +210,7 @@ impl KeyDeriveResponse {
 
 #[cfg(test)]
 mod tests {
+    use super::super::errors::KmsError;
     use super::super::request::tests::KNOWN_NUM_ID;
     use super::*;
     use std::str::FromStr;
@@ -239,5 +240,26 @@ mod tests {
             derive_response.get_current(&SecretPath("not-there".to_string()), &derivation_path);
         assert!(no_primary.is_none());
         Ok(())
+    }
+
+    #[test]
+    fn batch_failure_keeps_the_tsp_message() {
+        let message = "The trust policy of 'arn:aws:iam::123456789012:role/tenant' doesn't require the external ID.";
+        let error: AlloyError = TspErrorResponse {
+            code: 212,
+            message: message.to_string(),
+        }
+        .into();
+        assert_eq!(
+            error,
+            AlloyError::TspError {
+                error: TenantSecurityProxyError::Kms {
+                    error: KmsError::KmsRoleAssumptionMisconfigured,
+                },
+                http_code: 0,
+                tsp_code: 212,
+                msg: message.to_string(),
+            }
+        );
     }
 }

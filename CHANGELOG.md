@@ -1,3 +1,9 @@
+## 0.16.4
+
+- TSP error code 212 now decodes as `KmsError::KmsRoleAssumptionMisconfigured` instead of `ServiceError::UnknownError`. TSP 6.1.0 returns it when a tenant's IAM role configuration fails a check before the TSP assumes the role.
+- TSP error code 211 now decodes as `KmsError::UnprocessableRequest` instead of `ServiceError::UnknownError`. The TSP has been able to return it for a while.
+- The `msg` of `AlloyError::TspError` is now the TSP's own message instead of the error variant's description. For IAM role configurations, the TSP's message names the role and external ID and says whether the problem is in the tenant's trust policy or the TSP's own setup.
+
 ## 0.16.3
 
 - Standard document encryption no longer copies each field's plaintext before encrypting it.

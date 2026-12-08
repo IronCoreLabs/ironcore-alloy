@@ -37,6 +37,8 @@ pub enum KmsError {
     KmsUnreachable,
     KmsThrottled,
     KmsAccountIssue,
+    UnprocessableRequest,
+    KmsRoleAssumptionMisconfigured,
 }
 
 /// Errors related to security events
@@ -103,6 +105,12 @@ impl TenantSecurityProxyError {
             210 => Self::Kms {
                 error: KmsAccountIssue,
             },
+            211 => Self::Kms {
+                error: UnprocessableRequest,
+            },
+            212 => Self::Kms {
+                error: KmsRoleAssumptionMisconfigured,
+            },
             301 => Self::SecurityEvent {
                 error: SecurityEventRejected,
             },
@@ -134,6 +142,8 @@ impl TenantSecurityProxyError {
                 KmsError::KmsUnreachable => 208,
                 KmsError::KmsThrottled => 209,
                 KmsError::KmsAccountIssue => 210,
+                KmsError::UnprocessableRequest => 211,
+                KmsError::KmsRoleAssumptionMisconfigured => 212,
             },
             Self::SecurityEvent { error, .. } => match error {
                 SecurityEventError::SecurityEventRejected => 301,
@@ -204,6 +214,13 @@ impl Display for KmsError {
             Self::KmsAccountIssue => write!(
                 f,
                 "Request to KMS failed because of an issue with the KMS account."
+            ),
+            Self::UnprocessableRequest => {
+                write!(f, "Tenant Security Proxy could not process the request")
+            }
+            Self::KmsRoleAssumptionMisconfigured => write!(
+                f,
+                "Request to KMS failed because the tenant's IAM role configuration didn't pass the Tenant Security Proxy's checks"
             ),
         }
     }
@@ -278,6 +295,8 @@ mod tests {
             KmsUnreachable = 208,
             KmsThrottled = 209,
             KmsAccountIssue = 210,
+            UnprocessableRequest = 211,
+            KmsRoleAssumptionMisconfigured = 212,
         }))
         .chain(cases!(SecurityEventError => SecurityEvent {
             SecurityEventRejected = 301,

@@ -556,6 +556,6 @@ class IroncoreAlloyTest {
                     val metadata = AlloyMetadata.newSimple("fake-tenant")
                     runBlocking { integrationSdk.vector().encrypt(plaintext, metadata) }
                 }
-        assertContains(err.msg, "Tenant either doesn't exist")
+        assertEquals(201.toUShort(), err.tspCode)
     }
 }

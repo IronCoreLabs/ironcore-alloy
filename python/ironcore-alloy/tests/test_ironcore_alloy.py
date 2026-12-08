@@ -737,7 +737,7 @@ class TestIroncoreAlloy:
                 ),
                 metadata,
             )
-        assert "Tenant either doesn't exist" in tsp_error.value.msg
+        assert tsp_error.value.tsp_code == 201
 
     @pytest.mark.asyncio
     async def test_bad_request(self):

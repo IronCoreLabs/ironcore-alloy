@@ -496,7 +496,7 @@ public class IroncoreAlloyTest {
             AlloyMetadata metadata = AlloyMetadata.newSimple(new TenantId("fake-tenant"));
             sdk.vector().encrypt(plaintext, metadata).get();
         });
-        assertTrue(err.getMessage().contains("Tenant either doesn't exist"));
+        assertEquals((short) 201, err.tspCode());
     }
  
     public static String toBase64(byte[] byteArray) {
