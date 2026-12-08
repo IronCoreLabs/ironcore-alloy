@@ -3,9 +3,7 @@ mod common;
 mod test {
     use std::{error::Error, fs, path::Path, process::Command};
 
-    use crate::common::{
-        build_dynamic_library, generate_python_bindings, get_dynamic_library_paths,
-    };
+    use crate::common::{build_dynamic_library, generate_python_bindings};
 
     /// Run all the foreign Python library tests and fail if any of them failed.
     /// WARNING:
@@ -13,10 +11,8 @@ mod test {
     ///   It will copy our dynamic library and generated Python code to the Python project structure.
     #[test]
     fn foreign_tests_py() -> Result<(), Box<dyn Error>> {
-        // `cargo test` doesn't build the cdylib targets, so we need to manually build them to make sure they're there
-        build_dynamic_library()?;
+        let dynamic_library_paths = build_dynamic_library()?;
         // copy the just compiled dynamic library to the python directory
-        let dynamic_library_paths = get_dynamic_library_paths()?;
         let python_dir = Path::new("python/ironcore-alloy/");
         let python_module_dir = python_dir.join(Path::new("ironcore_alloy/"));
         for library_file in dynamic_library_paths.iter() {
