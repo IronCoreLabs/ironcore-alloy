@@ -60,6 +60,7 @@ pub(crate) fn build_dynamic_library() -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let mut paths = vec![];
     for message in Message::parse_stream(stdout) {
         if let Message::CompilerArtifact(artifact) = message?
+            && artifact.target.name == "ironcore_alloy"
             && artifact.target.crate_types.contains(&CrateType::CDyLib)
         {
             paths.extend(
