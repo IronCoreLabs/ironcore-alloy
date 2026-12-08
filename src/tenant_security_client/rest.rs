@@ -78,6 +78,7 @@ pub(crate) struct TenantDeriveKeyRequest<'a> {
 #[derive(Debug, Clone, Deserialize)]
 pub struct TspErrorResponse {
     pub code: u16,
+    #[serde(default)]
     pub message: String,
 }
 
@@ -89,17 +90,26 @@ impl TspErrorResponse {
             }
         })
     }
+
+    pub(crate) fn into_alloy_error(self, http_code: u16) -> AlloyError {
+        let error_variant = TenantSecurityProxyError::code_to_error(self.code);
+        let msg = if self.message.trim().is_empty() {
+            error_variant.to_string()
+        } else {
+            self.message
+        };
+        AlloyError::TspError {
+            msg,
+            error: error_variant,
+            http_code,
+            tsp_code: self.code,
+        }
+    }
 }
 
 impl From<TspErrorResponse> for AlloyError {
     fn from(value: TspErrorResponse) -> Self {
-        let error_variant = TenantSecurityProxyError::code_to_error(value.code);
-        AlloyError::TspError {
-            msg: error_variant.to_string(),
-            error: error_variant,
-            http_code: 0, // this impl is for the `failures` half of batch responses from the TSP, and the TSP doesn't send a status
-            tsp_code: value.code,
-        }
+        value.into_alloy_error(0) // this impl is for the `failures` half of batch responses from the TSP, and the TSP doesn't send a status
     }
 }
 
@@ -210,6 +220,7 @@ impl KeyDeriveResponse {
 
 #[cfg(test)]
 mod tests {
+    use super::super::errors::KmsError;
     use super::super::request::tests::KNOWN_NUM_ID;
     use super::*;
     use std::str::FromStr;
@@ -239,5 +250,46 @@ mod tests {
             derive_response.get_current(&SecretPath("not-there".to_string()), &derivation_path);
         assert!(no_primary.is_none());
         Ok(())
+    }
+
+    #[test]
+    fn batch_failure_keeps_the_tsp_message() {
+        let message = "The trust policy of 'arn:aws:iam::123456789012:role/tenant' doesn't require the external ID.";
+        let error: AlloyError = TspErrorResponse {
+            code: 212,
+            message: message.to_string(),
+        }
+        .into();
+        assert_eq!(
+            error,
+            AlloyError::TspError {
+                error: TenantSecurityProxyError::Kms {
+                    error: KmsError::KmsRoleAssumptionMisconfigured,
+                },
+                http_code: 0,
+                tsp_code: 212,
+                msg: message.to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn batch_failure_with_a_blank_message_uses_the_error_description() {
+        let error: AlloyError = TspErrorResponse {
+            code: 201,
+            message: "  ".to_string(),
+        }
+        .into();
+        assert_eq!(
+            error,
+            AlloyError::TspError {
+                error: TenantSecurityProxyError::Kms {
+                    error: KmsError::UnknownTenantOrNoActiveKmsConfigurations,
+                },
+                http_code: 0,
+                tsp_code: 201,
+                msg: KmsError::UnknownTenantOrNoActiveKmsConfigurations.to_string(),
+            }
+        );
     }
 }

@@ -1,5 +1,4 @@
 use super::RequestMetadata;
-use super::errors::TenantSecurityProxyError;
 use super::rest::{
     BatchUnwrapKeyRequest, BatchUnwrapKeyResponse, BatchWrapKeyRequest, BatchWrapKeyResponse,
     DerivationType, KeyDeriveResponse, LogSecurityEventRequest, RekeyRequest, RekeyResponse,
@@ -138,13 +137,7 @@ impl TspRequest {
                         ),
                     })
                     .and_then(|json| TspErrorResponse::try_from_value(json, resp.status_code))?;
-                let error_variant = TenantSecurityProxyError::code_to_error(parsed_error.code);
-                Err(AlloyError::TspError {
-                    msg: error_variant.to_string(),
-                    error: error_variant,
-                    http_code: resp.status_code,
-                    tsp_code: parsed_error.code,
-                })
+                Err(parsed_error.into_alloy_error(resp.status_code))
             }
         }
     }
@@ -312,6 +305,7 @@ impl TenantSecurityRequest for TspRequest {}
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::super::errors::{KmsError, TenantSecurityProxyError};
     use super::super::rest::{DerivedKey, TenantSecretAssignmentId};
     use super::*;
     use crate::TenantId;
@@ -473,6 +467,99 @@ pub(crate) mod tests {
             .unwrap_key(&Base64::from_str("edek").unwrap(), &metadata)
             .await?;
         assert_eq!(wrap_result.dek, *KNOWN_DEK);
+        Ok(())
+    }
+
+    const ROLE_ASSUMPTION_MESSAGE: &str = "The trust policy of 'arn:aws:iam::123456789012:role/tenant' doesn't require the external ID.";
+
+    /// Answers every request the way the TSP does for an IAM role config that failed its checks.
+    struct RoleAssumptionMisconfiguredClient;
+
+    #[async_trait]
+    impl HttpClient for RoleAssumptionMisconfiguredClient {
+        async fn post_json(
+            &self,
+            _url: String,
+            _json_body: String,
+            _headers: AlloyHttpClientHeaders,
+        ) -> Result<AlloyHttpClientResponse, AlloyError> {
+            Ok(AlloyHttpClientResponse {
+                json_body: serde_json::json!({"code": 212, "message": ROLE_ASSUMPTION_MESSAGE})
+                    .to_string(),
+                status_code: 502,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn tsp_error_keeps_the_tsp_message() -> Result<(), AlloyError> {
+        let request = TspRequest::new(
+            "http://tsp".to_string(),
+            Arc::new(RoleAssumptionMisconfiguredClient),
+            AlloyHttpClientHeaders {
+                content_type: "application/json".to_string(),
+                authorization: "cmk key".to_string(),
+            },
+        );
+        let metadata =
+            RequestMetadata::new_simple(TenantId("tenant".to_string()), "id".try_into()?);
+        let error = request.wrap_key(&metadata).await.unwrap_err();
+        assert_eq!(
+            error,
+            AlloyError::TspError {
+                error: TenantSecurityProxyError::Kms {
+                    error: KmsError::KmsRoleAssumptionMisconfigured,
+                },
+                http_code: 502,
+                tsp_code: 212,
+                msg: ROLE_ASSUMPTION_MESSAGE.to_string(),
+            }
+        );
+        Ok(())
+    }
+
+    /// Answers every request with a TSP error that has a code but no message.
+    struct UnknownTenantWithoutMessageClient;
+
+    #[async_trait]
+    impl HttpClient for UnknownTenantWithoutMessageClient {
+        async fn post_json(
+            &self,
+            _url: String,
+            _json_body: String,
+            _headers: AlloyHttpClientHeaders,
+        ) -> Result<AlloyHttpClientResponse, AlloyError> {
+            Ok(AlloyHttpClientResponse {
+                json_body: serde_json::json!({"code": 201}).to_string(),
+                status_code: 404,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn tsp_error_without_a_message_uses_the_error_description() -> Result<(), AlloyError> {
+        let request = TspRequest::new(
+            "http://tsp".to_string(),
+            Arc::new(UnknownTenantWithoutMessageClient),
+            AlloyHttpClientHeaders {
+                content_type: "application/json".to_string(),
+                authorization: "cmk key".to_string(),
+            },
+        );
+        let metadata =
+            RequestMetadata::new_simple(TenantId("tenant".to_string()), "id".try_into()?);
+        let error = request.wrap_key(&metadata).await.unwrap_err();
+        assert_eq!(
+            error,
+            AlloyError::TspError {
+                error: TenantSecurityProxyError::Kms {
+                    error: KmsError::UnknownTenantOrNoActiveKmsConfigurations,
+                },
+                http_code: 404,
+                tsp_code: 201,
+                msg: KmsError::UnknownTenantOrNoActiveKmsConfigurations.to_string(),
+            }
+        );
         Ok(())
     }
 

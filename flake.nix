@@ -59,7 +59,7 @@
                         done
           '';
           LD_LIBRARY_PATH = "${pkgs.stdenv.cc.cc.lib}/lib";
-          JAVA_HOME = if pkgs.stdenv.isDarwin then "${pkgs.openjdk25}" else "${pkgs.openjdk25}/lib/openjdk";
+          JAVA_HOME = if pkgs.stdenv.hostPlatform.isDarwin then "${pkgs.openjdk25}" else "${pkgs.openjdk25}/lib/openjdk";
           RUST_TEST_NOCAPTURE = 1;
         };
 

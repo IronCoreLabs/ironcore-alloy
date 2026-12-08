@@ -13,10 +13,8 @@ mod test {
     fn foreign_tests_java() -> Result<(), Box<dyn Error>> {
         use crate::common::generate_java_bindings;
 
-        // `cargo test` doesn't build the cdylib targets, so we need to manually build them to make sure they're there
-        build_dynamic_library()?;
+        let dynamic_library_paths = build_dynamic_library()?;
         // copy the just compiled dynamic library to the Java directory
-        let dynamic_library_paths = crate::common::get_dynamic_library_paths()?;
         let java_dir = Path::new("java");
         let main_resources_path = java_dir.join(Path::new("src/main/resources/"));
         let main_src_path = java_dir.join(Path::new("src/main/java/"));

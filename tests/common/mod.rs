@@ -1,14 +1,15 @@
 #![allow(dead_code)]
 
+use cargo_metadata::{CrateType, Message};
 use ironcore_alloy::{
     SaasShield, errors::AlloyError, saas_shield::config::SaasShieldConfiguration,
 };
 use std::{
-    env,
     error::Error,
     fs,
+    io::BufReader,
     path::{Path, PathBuf},
-    process::{Command, ExitStatus, Stdio},
+    process::{Command, Stdio},
     sync::Arc,
 };
 use uniffi_bindgen::{BindgenLoader, BindgenPaths, GlobalConfig};
@@ -40,50 +41,46 @@ fn create_client(legacy_tsc_write_format: bool) -> Arc<SaasShield> {
     SaasShield::new(&config)
 }
 
-pub(crate) fn build_dynamic_library() -> Result<ExitStatus, Box<dyn Error>> {
-    let args: &[&str] = if cfg!(debug_assertions) {
-        &["build", "--lib"]
-    } else {
-        &["build", "--release", "--lib"]
-    };
+/// `cargo test` doesn't build the cdylib targets, so build them here and report where they landed.
+///
+/// The paths come from cargo's own artifact messages rather than from walking up out of
+/// `current_exe()`: as of Cargo 1.100 a test binary lives in
+/// `target/<profile>/build/<pkg>/<hash>/out/`, which is nowhere near the cdylib.
+pub(crate) fn build_dynamic_library() -> Result<Vec<PathBuf>, Box<dyn Error>> {
+    let mut args = vec!["build", "--lib", "--message-format=json-render-diagnostics"];
+    if !cfg!(debug_assertions) {
+        args.push("--release");
+    }
     let mut cmd = Command::new("cargo")
         .args(args)
-        .stdout(Stdio::inherit())
+        .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()?;
-    let status = cmd.wait()?;
-    Ok(status)
-}
-pub(crate) fn get_dynamic_library_paths() -> Result<Vec<PathBuf>, Box<dyn Error>> {
-    let paths = std::fs::read_dir(
-        // look up two dirs from the currently running tests to find our target dir
-        env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap(),
-    )?
-    // Filter out all those directory entries which couldn't be read
-    .filter_map(|res| res.ok())
-    // Map the directory entries to paths
-    .map(|dir_entry| dir_entry.path())
-    // Filter out all paths with extensions other than `so` or `dylib`
-    .filter_map(|path| {
-        if path.extension().is_some_and(|ext| {
-            (ext == "dylib" || ext == "so")
-                && path
-                    .file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .starts_with("libironcore_alloy")
-        }) {
-            Some(path)
-        } else {
-            None
+    let stdout = BufReader::new(cmd.stdout.take().unwrap());
+    let mut paths = vec![];
+    for message in Message::parse_stream(stdout) {
+        if let Message::CompilerArtifact(artifact) = message?
+            && artifact.target.name == "ironcore_alloy"
+            && artifact.target.crate_types.contains(&CrateType::CDyLib)
+        {
+            paths.extend(
+                artifact
+                    .filenames
+                    .into_iter()
+                    .filter(|path| {
+                        path.extension()
+                            .is_some_and(|ext| ext == "dylib" || ext == "so")
+                    })
+                    .map(PathBuf::from),
+            );
         }
-    })
-    .collect::<Vec<_>>();
+    }
+    if !cmd.wait()?.success() {
+        return Err("Failed to build the cdylib.".into());
+    }
+    if paths.is_empty() {
+        return Err("Cargo reported no cdylib artifacts for the library.".into());
+    }
     Ok(paths)
 }
 
