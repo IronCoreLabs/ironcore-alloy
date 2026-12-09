@@ -38,16 +38,16 @@ impl<T: CryptoRng + SeedableRng> ReseedingRng<T> {
     }
 
     fn reseed_if_needed(&mut self) {
-        if let Some(threshold) = self.reseed_threshold {
-            if self.bytes_generated >= threshold {
-                if let Ok(reseeded) = T::try_from_rng(&mut SysRng) {
-                    self.inner = reseeded;
-                }
-                // On reseed failure, continue with existing state rather than panicking.
-                // The current state is still cryptographically valid and the likelihood of
-                // SysRng erroring is very low.
-                self.bytes_generated = 0;
+        if let Some(threshold) = self.reseed_threshold
+            && self.bytes_generated >= threshold
+        {
+            if let Ok(reseeded) = T::try_from_rng(&mut SysRng) {
+                self.inner = reseeded;
             }
+            // On reseed failure, continue with existing state rather than panicking.
+            // The current state is still cryptographically valid and the likelihood of
+            // SysRng erroring is very low.
+            self.bytes_generated = 0;
         }
     }
 }

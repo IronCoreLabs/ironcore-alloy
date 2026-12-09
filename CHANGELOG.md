@@ -1,3 +1,21 @@
+## 0.17.0
+
+- Update to uniffi 0.33.0 and uniffi-bindgen-java 0.6.0.
+- Java: a call that returns an error no longer leaks native memory, and an object passed as an argument can no longer be freed by the garbage collector during the call.
+- Python: `from ironcore_alloy import *` now also imports the type aliases, such as `TenantId`, `FieldId` and `PlaintextBytes`.
+- Streaming chunks are no longer copied across the language boundary, or copied again inside Rust to authenticate them.
+
+### Breaking Changes
+
+- Rust: the minimum supported Rust version is now 1.95.0, the minimum uniffi 0.33 supports.
+- Streaming encryption, and streaming standard decryption, now work in place on the caller's buffer:
+  - `encrypt_chunk(chunk)` on `StreamingStandardEncryptor` and `StreamingStandardAttachedEncryptor` encrypts `chunk` in place and returns nothing. Write the new `header()` before the first chunk. `finish()` returns only the authentication tag.
+  - `StreamingStandardDecryptor.decrypt_chunk(chunk)` decrypts `chunk` in place and returns the length of the plaintext now at its front. The bytes after it are not plaintext.
+  - Java and Kotlin pass a direct `java.nio.ByteBuffer`, and the chunk is the bytes between its position and limit, which the call doesn't move. A heap buffer throws `IllegalArgumentException`, as does a read-only one in Java. Python passes a `bytearray`, not a `memoryview`, and the call leaves the `bytearray` unresizable until the next garbage collection.
+  - `StreamingStandardAttachedDecryptor.decrypt_chunk` still takes and returns bytes: it is async, and uniffi lends a buffer only to a synchronous call.
+- `finish()` on `StreamingStandardDecryptor` and `StreamingStandardAttachedDecryptor` returns nothing. It only verifies the tag.
+- Python: the generated module's `uniffi_set_event_loop` is renamed `uniffi_set_default_event_loop`.
+
 ## 0.16.4
 
 - TSP error code 212 now decodes as `KmsError::KmsRoleAssumptionMisconfigured` instead of `ServiceError::UnknownError`. TSP 6.1.0 returns it when a tenant's IAM role configuration fails a check before the TSP assumes the role.

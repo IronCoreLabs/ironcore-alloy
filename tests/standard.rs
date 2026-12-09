@@ -437,9 +437,11 @@ mod tests {
             .standard()
             .create_streaming_encryptor(&metadata)
             .await?;
-        let mut edoc = encryptor.encrypt_chunk(plaintext[..2000].to_vec())?;
-        edoc.extend(encryptor.encrypt_chunk(plaintext[2000..].to_vec())?);
-        edoc.extend(encryptor.finish()?);
+        let mut first = plaintext[..2000].to_vec();
+        encryptor.encrypt_chunk(&mut first)?;
+        let mut second = plaintext[2000..].to_vec();
+        encryptor.encrypt_chunk(&mut second)?;
+        let edoc = [encryptor.header(), first, second, encryptor.finish()?].concat();
         let document = EncryptedDocument {
             edek: encryptor.edek(),
             document: [(FieldId("field".to_string()), EncryptedBytes(edoc))].into(),
@@ -477,9 +479,11 @@ mod tests {
             .await?;
         let mut out = Vec::new();
         for piece in edoc.chunks(13) {
-            out.extend(decryptor.decrypt_chunk(piece.to_vec())?);
+            let mut piece = piece.to_vec();
+            let len = decryptor.decrypt_chunk(&mut piece)? as usize;
+            out.extend_from_slice(&piece[..len]);
         }
-        out.extend(decryptor.finish()?);
+        decryptor.finish()?;
         assert_eq!(out, plaintext);
         Ok(())
     }
@@ -492,17 +496,20 @@ mod tests {
             .standard()
             .create_streaming_encryptor(&metadata)
             .await?;
-        let mut edoc = encryptor.encrypt_chunk(plaintext.clone())?;
-        edoc.extend(encryptor.finish()?);
+        let mut body = plaintext.clone();
+        encryptor.encrypt_chunk(&mut body)?;
+        let edoc = [encryptor.header(), body, encryptor.finish()?].concat();
         let decryptor = get_client()
             .standard()
             .create_streaming_decryptor(encryptor.edek(), &metadata)
             .await?;
         let mut out = Vec::new();
         for piece in edoc.chunks(17) {
-            out.extend(decryptor.decrypt_chunk(piece.to_vec())?);
+            let mut piece = piece.to_vec();
+            let len = decryptor.decrypt_chunk(&mut piece)? as usize;
+            out.extend_from_slice(&piece[..len]);
         }
-        out.extend(decryptor.finish()?);
+        decryptor.finish()?;
         assert_eq!(out, plaintext);
         Ok(())
     }
@@ -514,14 +521,15 @@ mod tests {
             .standard()
             .create_streaming_encryptor(&metadata)
             .await?;
-        let mut edoc = encryptor.encrypt_chunk(vec![1u8; 500])?;
-        edoc.extend(encryptor.finish()?);
+        let mut body = vec![1u8; 500];
+        encryptor.encrypt_chunk(&mut body)?;
+        let mut edoc = [encryptor.header(), body, encryptor.finish()?].concat();
         edoc[20] ^= 0xff; // corrupt a ciphertext byte after the 0IRON + IV prefix
         let decryptor = get_client()
             .standard()
             .create_streaming_decryptor(encryptor.edek(), &metadata)
             .await?;
-        let _ = decryptor.decrypt_chunk(edoc)?;
+        let _ = decryptor.decrypt_chunk(&mut edoc)?;
         assert!(matches!(
             decryptor.finish(),
             Err(AlloyError::DecryptError { .. })

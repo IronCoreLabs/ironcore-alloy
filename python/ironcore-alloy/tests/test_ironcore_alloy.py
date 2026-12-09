@@ -282,9 +282,11 @@ class TestIroncoreAlloy:
         metadata = AlloyMetadata.new_simple("tenant")
         plaintext = bytes(i % 256 for i in range(2048))
         encryptor = await standalone_sdk.standard().create_streaming_encryptor(metadata)
-        edoc = encryptor.encrypt_chunk(plaintext[:1000])
-        edoc += encryptor.encrypt_chunk(plaintext[1000:])
-        edoc += encryptor.finish()
+        first = bytearray(plaintext[:1000])
+        encryptor.encrypt_chunk(first)
+        second = bytearray(plaintext[1000:])
+        encryptor.encrypt_chunk(second)
+        edoc = encryptor.header() + first + second + encryptor.finish()
         edek = encryptor.edek()
         # The streamed edoc is a normal document that one-shot decrypt reads.
         one_shot = await standalone_sdk.standard().decrypt(
@@ -297,8 +299,10 @@ class TestIroncoreAlloy:
         )
         out = bytearray()
         for i in range(0, len(edoc), 13):
-            out += decryptor.decrypt_chunk(edoc[i : i + 13])
-        out += decryptor.finish()
+            chunk = bytearray(edoc[i : i + 13])
+            plaintext_len = decryptor.decrypt_chunk(chunk)
+            out += chunk[:plaintext_len]
+        decryptor.finish()
         assert bytes(out) == plaintext
 
     @pytest.mark.asyncio
@@ -351,9 +355,11 @@ class TestIroncoreAlloy:
         encryptor = await standalone_sdk.standard_attached().create_streaming_attached_encryptor(
             metadata
         )
-        blob = encryptor.encrypt_chunk(plaintext[:1000])
-        blob += encryptor.encrypt_chunk(plaintext[1000:])
-        blob += encryptor.finish()
+        first = bytearray(plaintext[:1000])
+        encryptor.encrypt_chunk(first)
+        second = bytearray(plaintext[1000:])
+        encryptor.encrypt_chunk(second)
+        blob = encryptor.header() + first + second + encryptor.finish()
         # one-shot attached decrypt reads the streamed blob.
         one_shot = await standalone_sdk.standard_attached().decrypt(blob, metadata)
         assert one_shot == plaintext
@@ -364,7 +370,7 @@ class TestIroncoreAlloy:
         out = bytearray()
         for i in range(0, len(blob), 7):
             out += await decryptor.decrypt_chunk(blob[i : i + 7])
-        out += await decryptor.finish()
+        await decryptor.finish()
         assert bytes(out) == plaintext
 
     @pytest.mark.asyncio

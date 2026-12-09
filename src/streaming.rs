@@ -140,12 +140,21 @@ impl GhashAccumulator {
         }
     }
 
-    fn update(&mut self, data: &[u8]) {
-        self.pending.extend_from_slice(data);
-        let (blocks, _) = Block::slice_as_chunks(&self.pending);
-        let complete_len = blocks.len() * BLOCK_SIZE;
+    fn update(&mut self, mut data: &[u8]) {
+        if !self.pending.is_empty() {
+            let fill = data.len().min(BLOCK_SIZE - self.pending.len());
+            self.pending.extend_from_slice(&data[..fill]);
+            data = &data[fill..];
+            if self.pending.len() < BLOCK_SIZE {
+                return;
+            }
+            let (block, _) = Block::slice_as_chunks(&self.pending);
+            self.ghash.update(block);
+            self.pending.clear();
+        }
+        let (blocks, rest) = Block::slice_as_chunks(data);
         self.ghash.update(blocks);
-        self.pending.drain(..complete_len);
+        self.pending.extend_from_slice(rest);
     }
 
     fn finalize(mut self) -> GHash {
@@ -159,7 +168,7 @@ impl GhashAccumulator {
 }
 
 /// Low-level streaming AES-256-GCM encryptor. Produces output identical to one-shot AES-256-GCM:
-/// the concatenation of all `encrypt_chunk` outputs followed by `finalize` is `ciphertext || tag`.
+/// the chunks as `encrypt_chunk` leaves them, followed by `finalize`, are `ciphertext || tag`.
 pub(crate) struct GcmStreamEncryptor {
     ctr: Ctr,
     ghash_acc: GhashAccumulator,
@@ -178,13 +187,12 @@ impl GcmStreamEncryptor {
         }
     }
 
-    /// Encrypt one plaintext chunk in place, returning the ciphertext. CTR is an online cipher, so
-    /// output length always equals input length and no bytes are buffered internally.
-    pub(crate) fn encrypt_chunk(&mut self, mut chunk: Vec<u8>) -> Vec<u8> {
-        self.ctr.apply_keystream(&mut chunk);
-        self.ghash_acc.update(&chunk);
+    /// Encrypt one plaintext chunk in place. CTR is an online cipher, so no bytes are buffered
+    /// internally.
+    pub(crate) fn encrypt_chunk(&mut self, chunk: &mut [u8]) {
+        self.ctr.apply_keystream(chunk);
+        self.ghash_acc.update(chunk);
         self.ciphertext_len += chunk.len() as u64;
-        chunk
     }
 
     /// Consume the encryptor and produce the 16-byte authentication tag.
@@ -217,29 +225,46 @@ impl GcmStreamDecryptor {
         }
     }
 
-    /// Decrypt the next ciphertext chunk, returning UNVERIFIED plaintext. The trailing 16 bytes seen
-    /// so far are always held back (they may be the tag), so a chunk can produce fewer plaintext
-    /// bytes than it contained ciphertext bytes.
-    pub(crate) fn decrypt_chunk(&mut self, input: &[u8]) -> Vec<u8> {
-        let mut combined = std::mem::take(&mut self.held_back);
-        combined.extend_from_slice(input);
-        if combined.len() <= TAG_LEN {
-            self.held_back = combined;
-            return Vec::new();
+    /// Decrypt the next ciphertext chunk in place, returning the length of the UNVERIFIED plaintext
+    /// now at the front of `chunk`. The trailing 16 bytes seen so far are always held back (they may
+    /// be the tag) and lead the next chunk's plaintext.
+    pub(crate) fn decrypt_chunk(&mut self, chunk: &mut [u8]) -> usize {
+        let held = self.held_back.len();
+        let total = held + chunk.len();
+        if total <= TAG_LEN {
+            self.held_back.extend_from_slice(chunk);
+            return 0;
         }
-        let to_process_len = combined.len() - TAG_LEN;
-        let mut ciphertext = combined;
-        self.held_back = ciphertext.split_off(to_process_len);
+        let plaintext_len = total - TAG_LEN;
+        // The last TAG_LEN bytes of `held_back || chunk` are held back next.
+        let from_chunk = chunk.len().min(TAG_LEN);
+        let mut next_held = [0u8; TAG_LEN];
+        next_held[..TAG_LEN - from_chunk]
+            .copy_from_slice(&self.held_back[held - (TAG_LEN - from_chunk)..]);
+        next_held[TAG_LEN - from_chunk..].copy_from_slice(&chunk[chunk.len() - from_chunk..]);
+        // The first `plaintext_len` bytes of `held_back || chunk` move to the front of `chunk`.
+        let from_held = held.min(plaintext_len);
+        chunk.copy_within(..plaintext_len - from_held, from_held);
+        chunk[..from_held].copy_from_slice(&self.held_back[..from_held]);
+        self.held_back.clear();
+        self.held_back.extend_from_slice(&next_held);
+        let ciphertext = &mut chunk[..plaintext_len];
         // GHASH is computed over the ciphertext, so update before decrypting in place.
-        self.ghash_acc.update(&ciphertext);
-        self.ciphertext_len += ciphertext.len() as u64;
-        self.ctr.apply_keystream(&mut ciphertext);
-        ciphertext
+        self.ghash_acc.update(ciphertext);
+        self.ciphertext_len += plaintext_len as u64;
+        self.ctr.apply_keystream(ciphertext);
+        plaintext_len
     }
 
-    /// Verify the authentication tag (constant time). On success returns any remaining plaintext
-    /// (always empty for CTR, kept for API symmetry).
-    pub(crate) fn finalize(self) -> Result<Vec<u8>, AlloyError> {
+    /// [`Self::decrypt_chunk`] on an owned buffer, truncated to the plaintext.
+    pub(crate) fn decrypt_vec(&mut self, mut chunk: Vec<u8>) -> Vec<u8> {
+        let plaintext_len = self.decrypt_chunk(&mut chunk);
+        chunk.truncate(plaintext_len);
+        chunk
+    }
+
+    /// Verify the authentication tag (constant time).
+    pub(crate) fn finalize(self) -> Result<(), AlloyError> {
         if self.held_back.len() != TAG_LEN {
             return Err(AlloyError::DecryptError {
                 msg: "Ciphertext stream ended before a full authentication tag was received."
@@ -252,7 +277,7 @@ impl GcmStreamDecryptor {
             .expect("held_back length checked above");
         let computed = finalize_gcm_tag(self.ghash_acc, &self.encrypted_j0, self.ciphertext_len);
         if bool::from(computed[..].ct_eq(&expected[..])) {
-            Ok(Vec::new())
+            Ok(())
         } else {
             Err(AlloyError::DecryptError {
                 msg: "Authentication tag verification failed. Any plaintext already released from \
@@ -270,99 +295,83 @@ fn finalized_error() -> AlloyError {
     }
 }
 
-/// Shared encryptor state used by both the attached and non-attached streaming encryptors. The only
-/// difference between the two forms is the bytes staged in `header`.
+/// Shared encryptor state used by both the attached and non-attached streaming encryptors.
 struct StreamEncryptState {
     /// `None` once `finalize` has been called.
     gcm: Option<GcmStreamEncryptor>,
-    /// Stream prefix emitted exactly once, with the first output. For non-attached this is
-    /// `0IRON || IV`; for attached it is `key_id_header || edek_len || edek || IV`.
-    header: Option<Vec<u8>>,
 }
 
 impl StreamEncryptState {
-    fn encrypt_chunk(&mut self, chunk: Vec<u8>) -> Result<Vec<u8>, AlloyError> {
-        let gcm = self.gcm.as_mut().ok_or_else(finalized_error)?;
-        let ciphertext = gcm.encrypt_chunk(chunk);
-        Ok(match self.header.take() {
-            Some(mut header) => {
-                header.extend_from_slice(&ciphertext);
-                header
-            }
-            None => ciphertext,
-        })
+    fn new(dek: &EncryptionKey, iv: [u8; IV_LEN]) -> Self {
+        Self {
+            gcm: Some(GcmStreamEncryptor::new(&dek.0, iv)),
+        }
+    }
+
+    fn encrypt_chunk(&mut self, chunk: &mut [u8]) -> Result<(), AlloyError> {
+        self.gcm
+            .as_mut()
+            .ok_or_else(finalized_error)?
+            .encrypt_chunk(chunk);
+        Ok(())
     }
 
     fn finalize(&mut self) -> Result<Vec<u8>, AlloyError> {
         let gcm = self.gcm.take().ok_or_else(finalized_error)?;
-        let tag = gcm.finalize();
-        // If no chunk was ever encrypted (empty payload) the header still needs to be emitted.
-        let mut out = self.header.take().unwrap_or_default();
-        out.extend_from_slice(&tag);
-        Ok(out)
+        Ok(gcm.finalize().to_vec())
     }
 }
 
-/// Shared decryptor state used by both the attached and non-attached streaming decryptors.
+/// Decryptor state for the non-attached stream.
 enum StreamDecryptState {
-    /// Non-attached only: the DEK is known but the document header (and IV) have not fully arrived.
-    /// Buffers leading bytes until the V5 (`0IRON`) or legacy V3 (`3IRON`) header and IV are
-    /// available.
+    /// The DEK is known but the document header (and IV) have not fully arrived. Buffers leading
+    /// bytes until the V5 (`0IRON`) or legacy V3 (`3IRON`) header and IV are available.
     AwaitingHeader { dek: EncryptionKey, buffer: Vec<u8> },
-    /// The GCM decryptor is initialized. `pending` holds plaintext produced during construction
-    /// (attached leftover ciphertext) that has not yet been returned to the caller. The decryptor is
-    /// boxed to keep this enum small (it dwarfs the other variants).
-    Streaming {
-        gcm: Box<GcmStreamDecryptor>,
-        pending: Vec<u8>,
-    },
+    /// Boxed to keep this enum small (the decryptor dwarfs the other variants).
+    Streaming(Box<GcmStreamDecryptor>),
     /// Terminal state: finalized, or an unrecoverable error occurred.
     Done,
 }
 
 impl StreamDecryptState {
-    fn decrypt_chunk(&mut self, input: &[u8]) -> Result<Vec<u8>, AlloyError> {
+    fn decrypt_chunk(&mut self, chunk: &mut [u8]) -> Result<usize, AlloyError> {
         match std::mem::replace(self, StreamDecryptState::Done) {
             StreamDecryptState::AwaitingHeader { dek, mut buffer } => {
-                buffer.extend_from_slice(input);
+                let buffered_before = buffer.len();
+                buffer.extend_from_slice(chunk);
                 match try_start_non_attached_decrypt(&dek, &buffer)? {
                     None => {
                         // Not enough bytes to parse the header and IV yet; keep buffering.
                         *self = StreamDecryptState::AwaitingHeader { dek, buffer };
-                        Ok(Vec::new())
+                        Ok(0)
                     }
-                    Some((mut gcm, leftover_ciphertext)) => {
-                        let plaintext = gcm.decrypt_chunk(&leftover_ciphertext);
-                        *self = StreamDecryptState::Streaming {
-                            gcm: Box::new(gcm),
-                            pending: Vec::new(),
-                        };
-                        Ok(plaintext)
+                    Some((mut gcm, body_start)) => {
+                        // Earlier calls buffered only header bytes, so the body starts in this chunk.
+                        let body_start = body_start - buffered_before;
+                        chunk.copy_within(body_start.., 0);
+                        let body_len = chunk.len() - body_start;
+                        let plaintext_len = gcm.decrypt_chunk(&mut chunk[..body_len]);
+                        *self = StreamDecryptState::Streaming(Box::new(gcm));
+                        Ok(plaintext_len)
                     }
                 }
             }
-            StreamDecryptState::Streaming { mut gcm, pending } => {
-                let plaintext = gcm.decrypt_chunk(input);
-                *self = StreamDecryptState::Streaming {
-                    gcm,
-                    pending: Vec::new(),
-                };
-                Ok(prepend(pending, plaintext))
+            StreamDecryptState::Streaming(mut gcm) => {
+                let plaintext_len = gcm.decrypt_chunk(chunk);
+                *self = StreamDecryptState::Streaming(gcm);
+                Ok(plaintext_len)
             }
             StreamDecryptState::Done => Err(finalized_error()),
         }
     }
 
-    fn finalize(&mut self) -> Result<Vec<u8>, AlloyError> {
+    fn finalize(&mut self) -> Result<(), AlloyError> {
         match std::mem::replace(self, StreamDecryptState::Done) {
             StreamDecryptState::AwaitingHeader { .. } => Err(AlloyError::DecryptError {
                 msg: "Ciphertext stream ended before the document header and IV were received."
                     .to_string(),
             }),
-            StreamDecryptState::Streaming { gcm, pending } => {
-                let remaining = gcm.finalize()?;
-                Ok(prepend(pending, remaining))
-            }
+            StreamDecryptState::Streaming(gcm) => gcm.finalize(),
             StreamDecryptState::Done => Err(finalized_error()),
         }
     }
@@ -370,14 +379,15 @@ impl StreamDecryptState {
 
 /// Try to parse a non-attached document header off the front of the buffered stream and initialize
 /// the GCM body decryptor. Returns `None` if not enough bytes have arrived yet, or
-/// `Some((decryptor, leftover_ciphertext))` once the header and IV are present. Handles both the V5
-/// (`0IRON || IV`) and legacy V3 (`3IRON || header_len || V3DocumentHeader || IV`) formats; for V3
-/// the header signature (over the tenant header, independent of the body) is verified up front.
-/// Errors on an unrecognized header or a failed V3 signature check.
+/// `Some((decryptor, body_start))` once the header and IV are present, where `body_start` is the
+/// offset of the ciphertext in `buffer`. Handles both the V5 (`0IRON || IV`) and legacy V3
+/// (`3IRON || header_len || V3DocumentHeader || IV`) formats; for V3 the header signature (over the
+/// tenant header, independent of the body) is verified up front. Errors on an unrecognized header
+/// or a failed V3 signature check.
 fn try_start_non_attached_decrypt(
     dek: &EncryptionKey,
     buffer: &[u8],
-) -> Result<Option<(GcmStreamDecryptor, Vec<u8>)>, AlloyError> {
+) -> Result<Option<(GcmStreamDecryptor, usize)>, AlloyError> {
     if buffer.len() < DETACHED_HEADER_LEN {
         return Ok(None);
     }
@@ -424,17 +434,7 @@ fn try_start_non_attached_decrypt(
         .try_into()
         .expect("slice length checked above");
     let gcm = GcmStreamDecryptor::new(&dek.0, iv);
-    Ok(Some((gcm, buffer[iv_start + IV_LEN..].to_vec())))
-}
-
-/// Returns `front` with `back` appended, avoiding a copy when `front` is empty.
-fn prepend(mut front: Vec<u8>, mut back: Vec<u8>) -> Vec<u8> {
-    if front.is_empty() {
-        back
-    } else {
-        front.append(&mut back);
-        front
-    }
+    Ok(Some((gcm, iv_start + IV_LEN)))
 }
 
 /// Build the V5 attached document prefix (`key_id_header || edek_len || edek`) from an EDEK that is
@@ -485,12 +485,14 @@ fn parse_attached_prefix(
 }
 
 /// A streaming standard (non-attached) encryptor. Construct one via
-/// `StandardDocumentOps.create_streaming_encryptor`, then drive it with repeated `encrypt_chunk`
-/// calls followed by a single `finish`. The concatenated output is a standard V5 edoc
-/// (`0IRON || IV || ciphertext || tag`); the matching EDEK is available from `edek`.
+/// `StandardDocumentOps.create_streaming_encryptor`, then write `header`, each chunk after
+/// `encrypt_chunk` has encrypted it in place, and the tag returned by `finish`. Together they are a
+/// standard V5 edoc (`0IRON || IV || ciphertext || tag`); the matching EDEK is available from
+/// `edek`.
 #[derive(uniffi::Object)]
 pub struct StreamingStandardEncryptor {
     state: Mutex<StreamEncryptState>,
+    header: Vec<u8>,
     edek: EdekWithKeyIdHeader,
 }
 
@@ -516,10 +518,8 @@ impl StreamingStandardEncryptor {
         let mut header = header_prefix;
         header.extend_from_slice(&iv);
         Arc::new(Self {
-            state: Mutex::new(StreamEncryptState {
-                gcm: Some(GcmStreamEncryptor::new(&dek.0, iv)),
-                header: Some(header),
-            }),
+            state: Mutex::new(StreamEncryptState::new(&dek, iv)),
+            header,
             edek,
         })
     }
@@ -533,14 +533,19 @@ impl StreamingStandardEncryptor {
         self.edek.clone()
     }
 
-    /// Encrypt the next chunk of plaintext, returning the corresponding ciphertext. The very first
-    /// returned chunk is prefixed with the `0IRON` header and IV.
-    pub fn encrypt_chunk(&self, plaintext: Vec<u8>) -> Result<Vec<u8>, AlloyError> {
-        take_lock(&self.state).encrypt_chunk(plaintext)
+    /// The bytes that start the streamed edoc, ahead of the first encrypted chunk: the `0IRON`
+    /// header and the IV, or the legacy V3 header and the IV.
+    pub fn header(&self) -> Vec<u8> {
+        self.header.clone()
     }
 
-    /// Finish the stream, returning the final ciphertext bytes and the authentication tag. Must be
-    /// called exactly once, after all `encrypt_chunk` calls.
+    /// Encrypt the next chunk of plaintext in place.
+    pub fn encrypt_chunk(&self, chunk: &mut [u8]) -> Result<(), AlloyError> {
+        take_lock(&self.state).encrypt_chunk(chunk)
+    }
+
+    /// Finish the stream, returning the authentication tag that ends it. Must be called exactly
+    /// once, after all `encrypt_chunk` calls.
     pub fn finish(&self) -> Result<Vec<u8>, AlloyError> {
         take_lock(&self.state).finalize()
     }
@@ -548,10 +553,11 @@ impl StreamingStandardEncryptor {
 
 /// A streaming standard (non-attached) decryptor.
 ///
-/// Construct one via `StandardDocumentOps.create_streaming_decryptor` (passing the EDEK), then feed
-/// the streamed edoc with repeated `decrypt_chunk` calls and call `finish` once at the end.
+/// Construct one via `StandardDocumentOps.create_streaming_decryptor` (passing the EDEK), then
+/// decrypt the streamed edoc in place, chunk by chunk, with `decrypt_chunk` and call `finish` once
+/// at the end.
 ///
-/// # ⚠️ `decrypt_chunk` returns UNVERIFIED plaintext
+/// # ⚠️ `decrypt_chunk` produces UNVERIFIED plaintext
 ///
 /// The authentication tag is at the end of the stream, so plaintext is released before it is
 /// verified. You **may** use chunks as they arrive, but you **must** be able to undo everything you
@@ -576,26 +582,35 @@ impl StreamingStandardDecryptor {
 
 #[uniffi::export]
 impl StreamingStandardDecryptor {
-    /// Decrypt the next chunk of ciphertext, returning UNVERIFIED plaintext (see the type docs).
-    /// Early chunks may return empty while the IV and held-back tag bytes are buffered.
-    pub fn decrypt_chunk(&self, ciphertext: Vec<u8>) -> Result<Vec<u8>, AlloyError> {
-        take_lock(&self.state).decrypt_chunk(&ciphertext)
+    /// Decrypt the next chunk of the edoc in place, returning the length of the UNVERIFIED
+    /// plaintext (see the type docs) now at the front of `chunk`. The bytes after it are not
+    /// plaintext. The plaintext is shorter than the chunk while the header and IV are read, and by up
+    /// to the 16 bytes held back because they may be the authentication tag.
+    pub fn decrypt_chunk(&self, chunk: &mut [u8]) -> Result<u32, AlloyError> {
+        if u32::try_from(chunk.len()).is_err() {
+            return Err(AlloyError::InvalidInput {
+                msg: format!("A chunk can be at most {} bytes.", u32::MAX),
+            });
+        }
+        let plaintext_len = take_lock(&self.state).decrypt_chunk(chunk)?;
+        // Lossless: the plaintext is no longer than the chunk.
+        Ok(plaintext_len as u32)
     }
 
-    /// Verify the authentication tag and return any remaining plaintext. An `Err` means the
-    /// plaintext already released from `decrypt_chunk` was never authenticated and must not be
-    /// trusted.
-    pub fn finish(&self) -> Result<Vec<u8>, AlloyError> {
+    /// Verify the authentication tag. An `Err` means the plaintext already released from
+    /// `decrypt_chunk` was never authenticated and must not be trusted.
+    pub fn finish(&self) -> Result<(), AlloyError> {
         take_lock(&self.state).finalize()
     }
 }
 
 /// A streaming standard-attached encryptor. Like [`StreamingStandardEncryptor`] but the EDEK is
-/// written inline at the front of the stream, so there is no separate `edek` to store. The output
-/// is a standard V5 attached document.
+/// written inline in `header`, so there is no separate `edek` to store. The output is a standard
+/// V5 attached document.
 #[derive(uniffi::Object)]
 pub struct StreamingStandardAttachedEncryptor {
     state: Mutex<StreamEncryptState>,
+    header: Vec<u8>,
 }
 
 impl StreamingStandardAttachedEncryptor {
@@ -609,23 +624,26 @@ impl StreamingStandardAttachedEncryptor {
         let mut header = attached_prefix_from_edek(&edek)?;
         header.extend_from_slice(&iv);
         Ok(Arc::new(Self {
-            state: Mutex::new(StreamEncryptState {
-                gcm: Some(GcmStreamEncryptor::new(&dek.0, iv)),
-                header: Some(header),
-            }),
+            state: Mutex::new(StreamEncryptState::new(&dek, iv)),
+            header,
         }))
     }
 }
 
 #[uniffi::export]
 impl StreamingStandardAttachedEncryptor {
-    /// Encrypt the next chunk of plaintext. The very first returned chunk is prefixed with the
-    /// attached document header (key id header + EDEK) and the IV.
-    pub fn encrypt_chunk(&self, plaintext: Vec<u8>) -> Result<Vec<u8>, AlloyError> {
-        take_lock(&self.state).encrypt_chunk(plaintext)
+    /// The bytes that start the attached document, ahead of the first encrypted chunk: the key id
+    /// header, the EDEK, and the IV.
+    pub fn header(&self) -> Vec<u8> {
+        self.header.clone()
     }
 
-    /// Finish the stream, returning the final ciphertext bytes and the authentication tag.
+    /// Encrypt the next chunk of plaintext in place.
+    pub fn encrypt_chunk(&self, chunk: &mut [u8]) -> Result<(), AlloyError> {
+        take_lock(&self.state).encrypt_chunk(chunk)
+    }
+
+    /// Finish the stream, returning the authentication tag that ends it.
     pub fn finish(&self) -> Result<Vec<u8>, AlloyError> {
         take_lock(&self.state).finalize()
     }
@@ -647,12 +665,10 @@ pub(crate) trait StreamingDekUnwrapper: Send + Sync {
 /// Decryptor state for the attached stream, whose EDEK and IV are discovered inline.
 enum AttachedDecryptState {
     /// Buffering the start of the stream until the inline EDEK + IV can be parsed.
-    AwaitingHeader { buffer: Vec<u8> },
-    /// GCM initialized; `pending` holds plaintext produced from leftover header bytes.
-    Streaming {
-        gcm: Box<GcmStreamDecryptor>,
-        pending: Vec<u8>,
+    AwaitingHeader {
+        buffer: Vec<u8>,
     },
+    Streaming(Box<GcmStreamDecryptor>),
     /// Terminal state: finalized, or an unrecoverable error occurred.
     Done,
 }
@@ -712,40 +728,31 @@ impl StreamingStandardAttachedDecryptor {
                             .unwrap_streaming_dek(edek, &self.metadata)
                             .await?;
                         let mut gcm = GcmStreamDecryptor::new(&dek.0, iv);
-                        let plaintext = gcm.decrypt_chunk(&leftover);
-                        *guard = AttachedDecryptState::Streaming {
-                            gcm: Box::new(gcm),
-                            pending: Vec::new(),
-                        };
+                        let plaintext = gcm.decrypt_vec(leftover);
+                        *guard = AttachedDecryptState::Streaming(Box::new(gcm));
                         Ok(plaintext)
                     }
                 }
             }
-            AttachedDecryptState::Streaming { mut gcm, pending } => {
-                let plaintext = gcm.decrypt_chunk(&ciphertext);
-                *guard = AttachedDecryptState::Streaming {
-                    gcm,
-                    pending: Vec::new(),
-                };
-                Ok(prepend(pending, plaintext))
+            AttachedDecryptState::Streaming(mut gcm) => {
+                let plaintext = gcm.decrypt_vec(ciphertext);
+                *guard = AttachedDecryptState::Streaming(gcm);
+                Ok(plaintext)
             }
             AttachedDecryptState::Done => Err(finalized_error()),
         }
     }
 
-    /// Verify the authentication tag and return any remaining plaintext. An `Err` means the released
-    /// plaintext was never authenticated and must not be trusted.
-    pub async fn finish(&self) -> Result<Vec<u8>, AlloyError> {
+    /// Verify the authentication tag. An `Err` means the released plaintext was never authenticated
+    /// and must not be trusted.
+    pub async fn finish(&self) -> Result<(), AlloyError> {
         let mut guard = self.state.lock().await;
         match std::mem::replace(&mut *guard, AttachedDecryptState::Done) {
             AttachedDecryptState::AwaitingHeader { .. } => Err(AlloyError::DecryptError {
                 msg: "Ciphertext stream ended before the attached document header was received."
                     .to_string(),
             }),
-            AttachedDecryptState::Streaming { gcm, pending } => {
-                let remaining = gcm.finalize()?;
-                Ok(prepend(pending, remaining))
-            }
+            AttachedDecryptState::Streaming(gcm) => gcm.finalize(),
             AttachedDecryptState::Done => Err(finalized_error()),
         }
     }
@@ -801,7 +808,9 @@ mod test {
         let mut enc = GcmStreamEncryptor::new(key, iv);
         let mut out = Vec::new();
         for chunk in chunks {
-            out.extend_from_slice(&enc.encrypt_chunk(chunk.to_vec()));
+            let mut chunk = chunk.to_vec();
+            enc.encrypt_chunk(&mut chunk);
+            out.extend_from_slice(&chunk);
         }
         out.extend_from_slice(&enc.finalize());
         out
@@ -846,9 +855,9 @@ mod test {
         let mut dec = GcmStreamDecryptor::new(key, iv);
         let mut out = Vec::new();
         for piece in ct_and_tag.chunks(chunk.max(1)) {
-            out.extend_from_slice(&dec.decrypt_chunk(piece));
+            out.extend_from_slice(&dec.decrypt_vec(piece.to_vec()));
         }
-        out.extend_from_slice(&dec.finalize().unwrap());
+        dec.finalize().unwrap();
         out
     }
 
@@ -873,7 +882,7 @@ mod test {
         let mut ct_and_tag = one_shot(&KEY, &IV, &plaintext);
         ct_and_tag[0] ^= 0xff; // flip a ciphertext byte
         let mut dec = GcmStreamDecryptor::new(&KEY, IV);
-        let _ = dec.decrypt_chunk(&ct_and_tag);
+        let _ = dec.decrypt_vec(ct_and_tag);
         assert!(matches!(
             dec.finalize(),
             Err(AlloyError::DecryptError { .. })
@@ -887,7 +896,7 @@ mod test {
         let last = ct_and_tag.len() - 1;
         ct_and_tag[last] ^= 0x01; // flip a tag byte
         let mut dec = GcmStreamDecryptor::new(&KEY, IV);
-        let _ = dec.decrypt_chunk(&ct_and_tag);
+        let _ = dec.decrypt_vec(ct_and_tag);
         assert!(matches!(
             dec.finalize(),
             Err(AlloyError::DecryptError { .. })
@@ -900,7 +909,7 @@ mod test {
         let mut ct_and_tag = one_shot(&KEY, &IV, &plaintext);
         ct_and_tag.truncate(ct_and_tag.len() - 4); // drop part of the tag
         let mut dec = GcmStreamDecryptor::new(&KEY, IV);
-        let _ = dec.decrypt_chunk(&ct_and_tag);
+        let _ = dec.decrypt_vec(ct_and_tag);
         assert!(dec.finalize().is_err());
     }
 

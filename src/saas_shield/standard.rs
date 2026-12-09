@@ -1012,8 +1012,9 @@ mod test {
         let encryptor =
             StreamingStandardEncryptor::new_with_header_prefix(dek, edek, iv, header_prefix);
         let plaintext = vec![42u8; 500];
-        let mut edoc = encryptor.encrypt_chunk(plaintext.clone()).unwrap();
-        edoc.extend(encryptor.finish().unwrap());
+        let mut body = plaintext.clone();
+        encryptor.encrypt_chunk(&mut body).unwrap();
+        let edoc = [encryptor.header(), body, encryptor.finish().unwrap()].concat();
         assert!(edoc.starts_with(&v3::VERSION_AND_MAGIC));
 
         // The one-shot V3 path verifies the signature as well as the body.
@@ -1027,9 +1028,11 @@ mod test {
         let decryptor = StreamingStandardDecryptor::new(dek);
         let mut out = Vec::new();
         for piece in edoc.chunks(7) {
-            out.extend(decryptor.decrypt_chunk(piece.to_vec()).unwrap());
+            let mut piece = piece.to_vec();
+            let len = decryptor.decrypt_chunk(&mut piece).unwrap() as usize;
+            out.extend_from_slice(&piece[..len]);
         }
-        out.extend(decryptor.finish().unwrap());
+        decryptor.finish().unwrap();
         assert_eq!(out, plaintext);
     }
 
@@ -1043,14 +1046,15 @@ mod test {
         let edek = EdekWithKeyIdHeader(EncryptedBytes(vec![1, 2, 3]));
         let encryptor =
             StreamingStandardEncryptor::new_with_header_prefix(dek, edek, iv, header_prefix);
-        let mut edoc = encryptor.encrypt_chunk(vec![1u8; 200]).unwrap();
-        edoc.extend(encryptor.finish().unwrap());
+        let mut body = vec![1u8; 200];
+        encryptor.encrypt_chunk(&mut body).unwrap();
+        let mut edoc = [encryptor.header(), body, encryptor.finish().unwrap()].concat();
         // Flip a byte in the body (after the V3 header + IV).
         let body_index = edoc.len() - 20;
         edoc[body_index] ^= 0xff;
 
         let decryptor = StreamingStandardDecryptor::new(dek);
-        let _ = decryptor.decrypt_chunk(edoc).unwrap();
+        let _ = decryptor.decrypt_chunk(&mut edoc).unwrap();
         assert!(matches!(
             decryptor.finish(),
             Err(AlloyError::DecryptError { .. })

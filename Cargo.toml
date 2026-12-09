@@ -12,7 +12,7 @@ readme = "README.md"
 repository = "https://github.com/IronCoreLabs/ironcore-alloy"
 categories = ["cryptography"]
 keywords = ["cryptography", "saas-shield", "ALE", "cloaked-ai"]
-rust-version = "1.85.0"
+rust-version = "1.95.0"
 
 [package.metadata.docs.rs]
 # Disable default features to exclude heavy uniffi-bindgen deps that cause OOM
@@ -69,8 +69,8 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.150", features = ["float_roundtrip"] }
 subtle = "2"
 thiserror = "2.0.18"
-uniffi = { version = "0.32.0", features = ["tokio"] }
-uniffi-bindgen-java = { version = "0.5.2", optional = true }
+uniffi = { version = "0.33.0", features = ["tokio"] }
+uniffi-bindgen-java = { version = "0.6.0", optional = true }
 z85 = "3.0.7"
 
 [dev-dependencies]
@@ -90,7 +90,7 @@ lazy_static = "1.5"
 proptest = "1.11.0"
 rstest = "0.29"
 tokio = { version = "1.52", features = ["macros", "rt-multi-thread"] }
-uniffi_bindgen = "0.32.0"
+uniffi_bindgen = "0.33.0"
 z85 = "3.0.7"
 
 [[bench]]

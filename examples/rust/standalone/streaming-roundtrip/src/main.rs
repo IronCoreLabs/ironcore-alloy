@@ -87,8 +87,8 @@ async fn main() {
 
 /// Stream-encrypt `input_path` to `output_path`, returning the EDEK to store alongside it.
 ///
-/// The EDEK is available immediately from the encryptor; the streamed output is the ciphertext
-/// chunks followed by the authentication tag emitted by `finish`.
+/// The EDEK is available immediately from the encryptor; the streamed output is the header, the
+/// chunks as `encrypt_chunk` leaves them, and the authentication tag returned by `finish`.
 async fn encrypt_file(
     standalone: &Standalone,
     metadata: &AlloyMetadata,
@@ -104,6 +104,9 @@ async fn encrypt_file(
     let mut reader = BufReader::new(File::open(input_path).expect("Failed to open input file."));
     let mut writer =
         BufWriter::new(File::create(output_path).expect("Failed to create output file."));
+    writer
+        .write_all(&encryptor.header())
+        .expect("Failed to write header.");
 
     let mut buffer = vec![0u8; DEFAULT_CHUNK_SIZE];
     loop {
@@ -111,16 +114,16 @@ async fn encrypt_file(
         if read == 0 {
             break;
         }
-        let ciphertext = encryptor
-            .encrypt_chunk(buffer[..read].to_vec())
+        let chunk = &mut buffer[..read];
+        encryptor
+            .encrypt_chunk(chunk)
             .expect("Failed to encrypt chunk.");
         writer
-            .write_all(&ciphertext)
+            .write_all(chunk)
             .expect("Failed to write ciphertext chunk.");
     }
-    // Flush the final bytes and the authentication tag.
     let tag = encryptor.finish().expect("Failed to finalize encryption.");
-    writer.write_all(&tag).expect("Failed to write final bytes.");
+    writer.write_all(&tag).expect("Failed to write tag.");
     writer.flush().expect("Failed to flush output file.");
 
     encryptor.edek()
@@ -161,16 +164,13 @@ async fn decrypt_file(
                 break;
             }
             // UNVERIFIED plaintext: written only to the temp file, not yet trusted.
-            let plaintext = decryptor.decrypt_chunk(buffer[..read].to_vec())?;
+            let plaintext_len = decryptor.decrypt_chunk(&mut buffer[..read])? as usize;
             writer
-                .write_all(&plaintext)
+                .write_all(&buffer[..plaintext_len])
                 .expect("Failed to write plaintext chunk.");
         }
         // Verify the tag. An error here means everything written so far was never authenticated.
-        let remaining = decryptor.finish()?;
-        writer
-            .write_all(&remaining)
-            .expect("Failed to write final plaintext.");
+        decryptor.finish()?;
         writer.flush().expect("Failed to flush temp file.");
         Ok(())
     })();

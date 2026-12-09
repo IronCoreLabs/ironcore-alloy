@@ -1,6 +1,7 @@
 package com.ironcorelabs.not_ironcore_alloy
 
 import com.ironcorelabs.ironcore_alloy.*
+import java.nio.ByteBuffer
 import java.util.Base64
 import kotlin.math.abs
 import kotlin.system.*
@@ -269,22 +270,30 @@ class IroncoreAlloyTest {
         val metadata = AlloyMetadata.newSimple("tenant")
         runBlocking {
             val encryptor = sdk.standard().createStreamingEncryptor(metadata)
-            var edoc = encryptor.encryptChunk(plaintext.copyOfRange(0, 1000))
-            edoc += encryptor.encryptChunk(plaintext.copyOfRange(1000, plaintext.size))
-            edoc += encryptor.finish()
+            // Two chunks of one buffer, each addressed by the buffer's position and limit.
+            val body = ByteBuffer.allocateDirect(plaintext.size).put(plaintext)
+            encryptor.encryptChunk(body.position(0).limit(1000))
+            encryptor.encryptChunk(body.limit(plaintext.size).position(1000))
+            val ciphertext = ByteArray(plaintext.size)
+            body.position(0).get(ciphertext)
+            val edoc = encryptor.header() + ciphertext + encryptor.finish()
             val edek = encryptor.edek()
             // The streamed edoc is a normal document that one-shot decrypt reads.
             val oneShot = sdk.standard().decrypt(EncryptedDocument(edek, mapOf("foo" to edoc)), metadata)
             assertContentEquals(oneShot.get("foo"), plaintext)
             // Streaming decrypt round-trips across odd chunk boundaries.
             val decryptor = sdk.standard().createStreamingDecryptor(edek, metadata)
+            val chunk = ByteBuffer.allocateDirect(13)
             var out = ByteArray(0)
             var i = 0
             while (i < edoc.size) {
-                out += decryptor.decryptChunk(edoc.copyOfRange(i, minOf(i + 13, edoc.size)))
+                chunk.clear().put(edoc, i, minOf(13, edoc.size - i)).flip()
+                val plaintextChunk = ByteArray(decryptor.decryptChunk(chunk).toInt())
+                chunk.get(plaintextChunk)
+                out += plaintextChunk
                 i += 13
             }
-            out += decryptor.finish()
+            decryptor.finish()
             assertContentEquals(out, plaintext)
         }
     }
@@ -321,9 +330,12 @@ class IroncoreAlloyTest {
         val metadata = AlloyMetadata.newSimple("tenant")
         runBlocking {
             val encryptor = sdk.standardAttached().createStreamingAttachedEncryptor(metadata)
-            var blob = encryptor.encryptChunk(plaintext.copyOfRange(0, 1000))
-            blob += encryptor.encryptChunk(plaintext.copyOfRange(1000, plaintext.size))
-            blob += encryptor.finish()
+            val body = ByteBuffer.allocateDirect(plaintext.size).put(plaintext)
+            encryptor.encryptChunk(body.position(0).limit(1000))
+            encryptor.encryptChunk(body.limit(plaintext.size).position(1000))
+            val ciphertext = ByteArray(plaintext.size)
+            body.position(0).get(ciphertext)
+            val blob = encryptor.header() + ciphertext + encryptor.finish()
             // one-shot attached decrypt reads the streamed blob.
             val oneShot = sdk.standardAttached().decrypt(blob, metadata)
             assertContentEquals(oneShot, plaintext)
@@ -335,7 +347,7 @@ class IroncoreAlloyTest {
                 out += decryptor.decryptChunk(blob.copyOfRange(i, minOf(i + 7, blob.size)))
                 i += 7
             }
-            out += decryptor.finish()
+            decryptor.finish()
             assertContentEquals(out, plaintext)
         }
     }

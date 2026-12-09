@@ -320,8 +320,9 @@ mod tests {
             .standard()
             .create_streaming_encryptor(&get_metadata())
             .await?;
-        let mut edoc = encryptor.encrypt_chunk(vec![1, 2, 3])?;
-        edoc.extend(encryptor.finish()?);
+        let mut body = vec![1, 2, 3];
+        encryptor.encrypt_chunk(&mut body)?;
+        let edoc = [encryptor.header(), body, encryptor.finish()?].concat();
         format.assert(&encryptor.edek());
         let expected_magic: &[u8] = match format {
             EdekFormat::V3 => &[3, 73, 82, 79, 78],
@@ -346,9 +347,11 @@ mod tests {
             .await?;
         let mut out = Vec::new();
         for piece in edoc.chunks(7) {
-            out.extend(decryptor.decrypt_chunk(piece.to_vec())?);
+            let mut piece = piece.to_vec();
+            let len = decryptor.decrypt_chunk(&mut piece)? as usize;
+            out.extend_from_slice(&piece[..len]);
         }
-        out.extend(decryptor.finish()?);
+        decryptor.finish()?;
         assert_eq!(out, vec![1, 2, 3]);
         Ok(())
     }
