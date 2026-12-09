@@ -4,7 +4,7 @@
 # hatch test --cover
 # hatch shell
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -12,12 +12,12 @@ name = "ironcore-alloy"
 authors = [{ name = "IronCore Labs", email = "info@ironcorelabs.com" }]
 description = "Python bindings to the IronCore Labs Alloy SDK. Used for encrypting and decrypting embeddings and their related metadata."
 readme = "README.md"
+license = "AGPL-3.0-only"
 # unless we use specific features of something new (our known specific features are 3.8+), python ecosystem standard is
 # for this to be the lowest currently not-EOL version (https://devguide.python.org/versions/).
 requires-python = ">=3.10"
 classifiers = [
   "Programming Language :: Python :: 3",
-  "License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)",
   "Operating System :: MacOS",
   "Operating System :: POSIX :: Linux",
 ]
