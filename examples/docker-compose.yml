@@ -1,22 +1,24 @@
 version: "3.3"
 services:
   tenant-security-proxy:
+    environment:
+      - TSP_LOGDRIVER_URL=http://tenant-security-logdriver:5555
     env_file:
       - ./demo-tsp.conf
     ports:
       - 32804:7777
       - 32805:9000
-    image: gcr.io/ironcore-images/tenant-security-proxy:4
+    image: gcr.io/ironcore-images/tenant-security-proxy:6
     links:
       - tenant-security-logdriver
   tenant-security-logdriver:
     environment:
-      - LOGDRIVER_EVENT_PRODUCER_URL=tcp://tenant-security-proxy:5555
+      - LOGDRIVER_HTTP_BIND_ADDRESS=0.0.0.0:5555
     env_file:
       - ./demo-tsp.conf
     ports:
       - 32806:9001
-    image: gcr.io/ironcore-images/tenant-security-logdriver:4
+    image: gcr.io/ironcore-images/tenant-security-logdriver:6
     volumes:
       - type: bind
         source: /tmp
