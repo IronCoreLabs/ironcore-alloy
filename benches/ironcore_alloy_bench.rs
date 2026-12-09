@@ -6,6 +6,7 @@ use ironcore_alloy::standalone::config::{
 use ironcore_alloy::standard::{
     EncryptedDocument, PlaintextDocument, PlaintextDocuments, StandardDocumentOps,
 };
+use ironcore_alloy::streaming::DEFAULT_CHUNK_SIZE;
 use ironcore_alloy::vector::{PlaintextVector, VectorOps};
 use ironcore_alloy::{
     AlloyMetadata, DocumentId, PlaintextBytes, SaasShield, Secret, SecretPath, Standalone, TenantId,
@@ -164,6 +165,52 @@ fn benches(c: &mut Criterion) {
             roundtrip,
             BatchSize::SmallInput,
         )
+    });
+
+    const STREAMED_LEN: usize = 1024 * 1024;
+    let streamed_plaintext = random_bytes(&mut rng, STREAMED_LEN).0;
+    let (streamed_edek, streamed_edoc) = Runtime::new().unwrap().block_on(async {
+        let encryptor = sdk
+            .standard()
+            .create_streaming_encryptor(&metadata)
+            .await
+            .unwrap();
+        let mut body = streamed_plaintext.clone();
+        encryptor.encrypt_chunk(&mut body).unwrap();
+        let edoc = [encryptor.header(), body, encryptor.finish().unwrap()].concat();
+        (encryptor.edek(), edoc)
+    });
+    c.bench_function("Standalone - streaming encrypt 1MB", |b| {
+        b.to_async(Runtime::new().unwrap()).iter(|| async {
+            let encryptor = sdk
+                .standard()
+                .create_streaming_encryptor(&metadata)
+                .await
+                .unwrap();
+            let mut chunk = vec![0u8; DEFAULT_CHUNK_SIZE];
+            for plaintext in streamed_plaintext.chunks(DEFAULT_CHUNK_SIZE) {
+                let chunk = &mut chunk[..plaintext.len()];
+                chunk.copy_from_slice(plaintext);
+                encryptor.encrypt_chunk(chunk).unwrap();
+            }
+            encryptor.finish().unwrap()
+        })
+    });
+    c.bench_function("Standalone - streaming decrypt 1MB", |b| {
+        b.to_async(Runtime::new().unwrap()).iter(|| async {
+            let decryptor = sdk
+                .standard()
+                .create_streaming_decryptor(streamed_edek.clone(), &metadata)
+                .await
+                .unwrap();
+            let mut chunk = vec![0u8; DEFAULT_CHUNK_SIZE];
+            for ciphertext in streamed_edoc.chunks(DEFAULT_CHUNK_SIZE) {
+                let chunk = &mut chunk[..ciphertext.len()];
+                chunk.copy_from_slice(ciphertext);
+                decryptor.decrypt_chunk(chunk).unwrap();
+            }
+            decryptor.finish().unwrap();
+        })
     });
 
     // This test requires `computer_auth_hash` to be `pub`, so only

@@ -2,6 +2,8 @@ package test;
 
 import com.ironcorelabs.ironcore_alloy_java.*;
 import org.openjdk.jmh.annotations.*;
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
@@ -15,10 +17,16 @@ import java.util.concurrent.ThreadLocalRandom;
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
 @Measurement(iterations = 5, time = 1, timeUnit = TimeUnit.SECONDS)
 public class StandaloneBenchmark {
+    private static final int STREAMED_LEN = 1024 * 1024;
+    private static final int CHUNK_LEN = 64 * 1024;
 
     private PlaintextBytes smallWord;
     private PlaintextBytes mediumWord;
     private PlaintextBytes largeWord;
+    private final byte[] streamedPlaintext = new byte[STREAMED_LEN];
+    private byte[] streamedEdoc;
+    private EdekWithKeyIdHeader streamedEdek;
+    private final ByteBuffer chunk = ByteBuffer.allocateDirect(CHUNK_LEN);
 
     private final byte[] keyByteArray = Base64.getDecoder().decode("hJdwvEeg5mxTu9qWcWrljfKs1ga4MpQ9MzXgLxtlkwX//yA=");
     private final float approximationFactor = 1.1f;
@@ -57,6 +65,19 @@ public class StandaloneBenchmark {
         smallWord = new PlaintextBytes(randomWord(10).getBytes());
         mediumWord = new PlaintextBytes(randomWord(10 * 1000).getBytes());
         largeWord = new PlaintextBytes(randomWord(100 * 1000).getBytes());
+
+        ThreadLocalRandom.current().nextBytes(streamedPlaintext);
+        StreamingStandardEncryptor encryptor = standaloneSdk.standard().createStreamingEncryptor(metadata).get();
+        ByteBuffer body = ByteBuffer.allocateDirect(STREAMED_LEN).put(streamedPlaintext).flip();
+        encryptor.encryptChunk(body);
+        byte[] ciphertext = new byte[STREAMED_LEN];
+        body.get(ciphertext);
+        ByteArrayOutputStream edoc = new ByteArrayOutputStream();
+        edoc.writeBytes(encryptor.header());
+        edoc.writeBytes(ciphertext);
+        edoc.writeBytes(encryptor.finish());
+        streamedEdoc = edoc.toByteArray();
+        streamedEdek = encryptor.edek();
     }
 
     private String randomWord(int length) {
@@ -93,5 +114,25 @@ public class StandaloneBenchmark {
 
         EncryptedDocument encrypted = standaloneSdk.standard().encrypt(data, metadata).get();
         standaloneSdk.standard().decrypt(encrypted, metadata).get();
+    }
+
+    @Benchmark
+    public byte[] standaloneStreamingEncrypt1Mb() throws Exception {
+        StreamingStandardEncryptor encryptor = standaloneSdk.standard().createStreamingEncryptor(metadata).get();
+        for (int offset = 0; offset < STREAMED_LEN; offset += CHUNK_LEN) {
+            chunk.clear().put(streamedPlaintext, offset, CHUNK_LEN).flip();
+            encryptor.encryptChunk(chunk);
+        }
+        return encryptor.finish();
+    }
+
+    @Benchmark
+    public void standaloneStreamingDecrypt1Mb() throws Exception {
+        StreamingStandardDecryptor decryptor = standaloneSdk.standard().createStreamingDecryptor(streamedEdek, metadata).get();
+        for (int offset = 0; offset < streamedEdoc.length; offset += CHUNK_LEN) {
+            chunk.clear().put(streamedEdoc, offset, Math.min(CHUNK_LEN, streamedEdoc.length - offset)).flip();
+            decryptor.decryptChunk(chunk);
+        }
+        decryptor.finish();
     }
 }
