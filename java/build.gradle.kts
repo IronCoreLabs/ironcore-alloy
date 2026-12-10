@@ -54,7 +54,7 @@ publishing {
                 url.set("https://ironcorelabs.com")
                 licenses {
                     license {
-                        name.set("GNU Affero General Public License v3 or later (AGPLv3+)")
+                        name.set("GNU Affero General Public License v3.0 only")
                         url.set("https://www.gnu.org/licenses/agpl-3.0.en.html#license-text")
                     }
                 }
