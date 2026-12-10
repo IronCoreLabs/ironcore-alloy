@@ -168,7 +168,7 @@ impl GhashAccumulator {
 }
 
 /// Low-level streaming AES-256-GCM encryptor. Produces output identical to one-shot AES-256-GCM:
-/// the chunks as `encrypt_chunk` leaves them, followed by `finalize`, are `ciphertext || tag`.
+/// the chunks as `encrypt_chunk` produces them, followed by `finalize`, are `ciphertext || tag`.
 pub(crate) struct GcmStreamEncryptor {
     ctr: Ctr,
     ghash_acc: GhashAccumulator,
