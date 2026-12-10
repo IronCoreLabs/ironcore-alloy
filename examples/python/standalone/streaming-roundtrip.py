@@ -11,7 +11,7 @@ async def encrypt_file(sdk, metadata, input_path, output_path):
     """Stream-encrypt input_path -> output_path, returning the EDEK to store alongside it.
 
     The EDEK is available immediately from the encryptor; the streamed output is the header, the
-    chunks as encrypt_chunk() leaves them, and the authentication tag returned by finish().
+    chunks as encrypt_chunk() produces them, and the authentication tag returned by finish().
     """
     encryptor = await sdk.standard().create_streaming_encryptor(metadata)
     buffer = bytearray(CHUNK_SIZE)
