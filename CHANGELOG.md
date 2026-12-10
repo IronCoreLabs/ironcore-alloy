@@ -4,7 +4,7 @@
 - Java: a call that returns an error no longer leaks native memory, and an object passed as an argument can no longer be freed by the garbage collector during the call.
 - Python: `from ironcore_alloy import *` now also imports the type aliases, such as `TenantId`, `FieldId` and `PlaintextBytes`.
 - Streaming chunks are no longer copied across the language boundary, or copied again inside Rust to authenticate them.
-- `Standalone` reports usage to the IronCore subscription console: `close()` reports what is pending and stops the background check-in, and `flush_usage()` reports and keeps running. Python's `Standalone` is a context manager, and closing a Kotlin or Java `Standalone` (`use { }`, try-with-resources, a shutdown hook) reports as well. Kotlin and Java name the explicit call `shutdown()`.
+- `Standalone` reports usage to the IronCore subscription console: `close()` reports what is pending and stops the background check-in, and `flush_usage()` reports and keeps running. Python's `Standalone` is a context manager. In Kotlin and Java `close()` is the one every generated class already has, so `use { }`, try-with-resources and a shutdown hook report too.
 
 ### Breaking Changes
 

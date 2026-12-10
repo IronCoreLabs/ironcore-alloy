@@ -30,9 +30,8 @@ public class StandaloneSubscriptionTest {
             EncryptedVector encrypted = encryptVector(sdk.vector());
             assertEquals(3, encrypted.encryptedVector().length);
             subscription.awaitLeaseRequests(1);
-            sdk.shutdown();
-            assertEquals(1, subscription.leaseRequests());
         }
+        assertEquals(1, subscription.leaseRequests());
     }
 
     @Test
@@ -52,18 +51,6 @@ public class StandaloneSubscriptionTest {
         }
         encryptVector(vector);
         subscription.awaitLeaseRequests(2);
-    }
-
-    @Test
-    public void shutdownStopsCheckingInUntilTheNextVectorOperation() throws Exception {
-        TestSubscription subscription = TestSubscription.create();
-        try (Standalone sdk = new Standalone(standaloneConfiguration(), subscription.configuration())) {
-            subscription.awaitLeaseRequests(1);
-            sdk.shutdown();
-            sdk.shutdown();
-            encryptVector(sdk.vector());
-            subscription.awaitLeaseRequests(2);
-        }
     }
 
     @Test

@@ -10,17 +10,15 @@ import kotlinx.coroutines.withTimeout
 
 class StandaloneSubscriptionTest {
     @Test
-    fun standaloneChecksInOnceAcrossVectorOperationAndShutdown() {
+    fun standaloneChecksInOnceAcrossVectorOperationAndClose() {
         val subscription = TestSubscription()
         Standalone(vectorOnlyConfiguration(), subscription.configuration()).use { sdk ->
             val encrypted = runBlocking { encryptAVector(sdk.vector()) }
             assertEquals(3, encrypted.encryptedVector.size)
             awaitLeaseRequests(subscription.accessKey, 1)
-
-            sdk.shutdown()
-
-            assertEquals(1, leaseRequests(subscription.accessKey))
         }
+
+        assertEquals(1, leaseRequests(subscription.accessKey))
     }
 
     @Test
@@ -40,20 +38,6 @@ class StandaloneSubscriptionTest {
                 }
         vector.use {
             runBlocking { encryptAVector(vector) }
-
-            awaitLeaseRequests(subscription.accessKey, 2)
-        }
-    }
-
-    @Test
-    fun vectorOperationAfterShutdownChecksInAgain() {
-        val subscription = TestSubscription()
-        Standalone(vectorOnlyConfiguration(), subscription.configuration()).use { sdk ->
-            awaitLeaseRequests(subscription.accessKey, 1)
-            sdk.shutdown()
-            sdk.shutdown()
-
-            runBlocking { encryptAVector(sdk.vector()) }
 
             awaitLeaseRequests(subscription.accessKey, 2)
         }

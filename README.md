@@ -51,11 +51,12 @@ Close the `Standalone` before the process exits so that usage it has not reporte
 | Language | Report and stop | Report and keep running |
 | --- | --- | --- |
 | Python | `sdk.close()`, a `with` block, or `atexit.register(sdk.close)` | `await sdk.flush_usage()` |
-| Kotlin | `sdk.close()`, `use { }`, or a JVM shutdown hook. `sdk.shutdown()` does the same and throws if the usage could not be delivered | `sdk.flushUsage()` |
-| Java | `sdk.close()`, try-with-resources, or a JVM shutdown hook. `sdk.shutdown()` does the same and throws if the usage could not be delivered | `sdk.flushUsage()` |
+| Kotlin | `sdk.close()`, `use { }`, or a JVM shutdown hook | `sdk.flushUsage()` |
+| Java | `sdk.close()`, try-with-resources, or a JVM shutdown hook | `sdk.flushUsage()` |
 | Rust | `standalone.close()` outside a Tokio runtime, or dropping the `Standalone` there | `standalone.flush_usage().await` |
 
 - Usage that could not be delivered stays in the cache directory and is sent by the next `Standalone` that uses it.
+- Kotlin and Java: `close()` releases the object and cannot report a failed delivery. `flushUsage()` can.
 - A vector operation after closing starts the background check-in again.
 - A forked child, such as a gunicorn worker under `--preload`, starts its own check-in on its first vector operation and reports only its own usage. Closing in a child that ran no vector operation returns at once.
 - Rust: the background work runs on the Tokio runtime `Standalone::new` is called in, and stops when that runtime is dropped. `close()` blocks, so inside a runtime it returns an error and `flush_usage()` is the call to make. To construct `Standalone` outside a Tokio runtime, enable the `owned-runtime` cargo feature, which gives the subscription client a thread of its own. The Python, Kotlin and Java libraries are built with it.

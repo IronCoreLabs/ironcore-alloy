@@ -3,13 +3,9 @@ doc_comments = true
 
 [bindings.kotlin]
 package_name = "com.ironcorelabs.ironcore_alloy"
-
-# The generated classes are `AutoCloseable`, and their `close()` releases the Rust object.
-[bindings.kotlin.rename]
-"Standalone.close" = "shutdown"
+# The generated class has its own `close()`, which drops the `Standalone`.
+exclude = ["Standalone.close"]
 
 [bindings.java]
 package_name = "com.ironcorelabs.ironcore_alloy_java"
-
-[bindings.java.rename]
-"Standalone.close" = "shutdown"
+exclude = ["Standalone.close"]

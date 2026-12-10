@@ -230,8 +230,8 @@ impl Standalone {
     /// returns the error. Inside a Tokio runtime it returns an error at once and does nothing: await
     /// `flush_usage()` there. A vector operation after this starts checking in again.
     ///
-    /// Dropping the `Standalone` does the same and discards any error. Java and Kotlin name this
-    /// `shutdown()`, and their `close()` drops the `Standalone`.
+    /// Dropping the `Standalone` does the same and discards any error, which is what `close()` does
+    /// in Java and Kotlin.
     pub fn close(&self) -> Result<(), AlloyError> {
         self.subscription.close()
     }

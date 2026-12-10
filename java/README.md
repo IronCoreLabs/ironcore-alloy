@@ -17,7 +17,7 @@ try (var sdk = new Standalone(config, subscription)) {
 }
 ```
 
-`close()`, which try-with-resources calls, reports usage not yet reported and stops the SDK's background check-ins, discarding any error. `shutdown()` does the same and throws `AlloyException.SubscriptionException` if the usage could not be delivered. `flushUsage()` returns a `CompletableFuture<Void>` that completes once usage is reported, and leaves the check-ins running.
+`close()`, which try-with-resources calls, reports usage not yet reported and stops the SDK's background check-ins, discarding any error. `flushUsage()` returns a `CompletableFuture<Void>` that completes once usage is reported, or exceptionally if it could not be delivered, and leaves the check-ins running.
 
 A `Standalone` that lives as long as the process can be closed from a shutdown hook:
 

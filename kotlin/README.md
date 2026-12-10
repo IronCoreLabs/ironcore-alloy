@@ -23,7 +23,7 @@ val sdk = Standalone(standaloneConfig, subscription)
 Runtime.getRuntime().addShutdownHook(Thread { sdk.close() })
 ```
 
-`close()` discards a failure to deliver usage. `sdk.shutdown()` does the same work and throws an `AlloyException` if usage could not be delivered. `sdk.flushUsage()` is a suspend function that reports pending usage and keeps the SDK running.
+`close()` discards a failure to deliver usage. `sdk.flushUsage()` is a suspend function that reports pending usage, throws an `AlloyException` if it could not be delivered, and keeps the SDK running.
 
 ## Build
 
