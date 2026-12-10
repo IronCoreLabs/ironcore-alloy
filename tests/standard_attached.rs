@@ -234,9 +234,12 @@ mod tests {
             .standard_attached()
             .create_streaming_attached_encryptor(&metadata)
             .await?;
-        let mut blob = encryptor.encrypt_chunk(plaintext[..1500].to_vec())?;
-        blob.extend(encryptor.encrypt_chunk(plaintext[1500..].to_vec())?);
-        blob.extend(encryptor.finish()?);
+        let header = encryptor.header();
+        let mut first = plaintext[..1500].to_vec();
+        encryptor.encrypt_chunk(&mut first)?;
+        let mut second = plaintext[1500..].to_vec();
+        encryptor.encrypt_chunk(&mut second)?;
+        let blob = [header, first, second, encryptor.finish()?].concat();
         let decrypted = get_client()
             .standard_attached()
             .decrypt(EncryptedAttachedDocument(blob.into()), &metadata)
@@ -265,7 +268,7 @@ mod tests {
         for piece in blob.chunks(7) {
             out.extend(decryptor.decrypt_chunk(piece.to_vec()).await?);
         }
-        out.extend(decryptor.finish().await?);
+        decryptor.finish().await?;
         assert_eq!(out, plaintext);
         Ok(())
     }
@@ -278,8 +281,10 @@ mod tests {
             .standard_attached()
             .create_streaming_attached_encryptor(&metadata)
             .await?;
-        let mut blob = encryptor.encrypt_chunk(plaintext.clone())?;
-        blob.extend(encryptor.finish()?);
+        let header = encryptor.header();
+        let mut body = plaintext.clone();
+        encryptor.encrypt_chunk(&mut body)?;
+        let blob = [header, body, encryptor.finish()?].concat();
         let decryptor = get_client()
             .standard_attached()
             .create_streaming_attached_decryptor(&metadata)
@@ -288,7 +293,7 @@ mod tests {
         for piece in blob.chunks(33) {
             out.extend(decryptor.decrypt_chunk(piece.to_vec()).await?);
         }
-        out.extend(decryptor.finish().await?);
+        decryptor.finish().await?;
         assert_eq!(out, plaintext);
         Ok(())
     }

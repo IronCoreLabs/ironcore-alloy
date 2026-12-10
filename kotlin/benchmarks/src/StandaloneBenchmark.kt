@@ -1,6 +1,7 @@
 package test
 
 import com.ironcorelabs.ironcore_alloy.*
+import java.nio.ByteBuffer
 import java.util.Base64
 import java.util.Random
 import java.util.concurrent.*
@@ -10,6 +11,9 @@ import kotlinx.coroutines.*
 import org.openjdk.jmh.annotations.*
 
 fun String.base64ToByteArray(): ByteArray = Base64.getDecoder().decode(this)
+
+private const val STREAMED_LEN = 1024 * 1024
+private const val CHUNK_LEN = 64 * 1024
 
 @State(Scope.Benchmark)
 @Fork(1)
@@ -22,6 +26,10 @@ class StandaloneBenchmark {
     var smallWord: ByteArray = "".toByteArray()
     var mediumWord: ByteArray = "".toByteArray()
     var largeWord: ByteArray = "".toByteArray()
+    val streamedPlaintext = ByteArray(STREAMED_LEN)
+    var streamedEdoc = ByteArray(0)
+    var streamedEdek = ByteArray(0)
+    val chunk: ByteBuffer = ByteBuffer.allocateDirect(CHUNK_LEN)
 
     val keyByteArray = "hJdwvEeg5mxTu9qWcWrljfKs1ga4MpQ9MzXgLxtlkwX//yA=".base64ToByteArray()
     val approximationFactor = 2.5f
@@ -61,6 +69,18 @@ class StandaloneBenchmark {
         smallWord = randomWord(10).toByteArray()
         mediumWord = randomWord(10 * 1000).toByteArray()
         largeWord = randomWord(100 * 1000).toByteArray()
+
+        Random().nextBytes(streamedPlaintext)
+        runBlocking {
+            val encryptor = standaloneSdk.standard().createStreamingEncryptor(metadata)
+            val header = encryptor.header()
+            val body = ByteBuffer.allocateDirect(STREAMED_LEN).put(streamedPlaintext).flip()
+            encryptor.encryptChunk(body)
+            val ciphertext = ByteArray(STREAMED_LEN)
+            body.get(ciphertext)
+            streamedEdoc = header + ciphertext + encryptor.finish()
+            streamedEdek = encryptor.edek()
+        }
     }
 
     @State(Scope.Thread)
@@ -94,6 +114,29 @@ class StandaloneBenchmark {
         runBlocking {
             val encrypted = standaloneSdk.standard().encrypt(mapOf("foo" to largeWord), metadata)
             standaloneSdk.standard().decrypt(encrypted, metadata)
+        }
+    }
+
+    @Benchmark
+    fun standaloneStreamingEncrypt1Mb(): ByteArray = runBlocking {
+        val encryptor = standaloneSdk.standard().createStreamingEncryptor(metadata)
+        encryptor.header()
+        for (offset in 0 until STREAMED_LEN step CHUNK_LEN) {
+            chunk.clear().put(streamedPlaintext, offset, CHUNK_LEN).flip()
+            encryptor.encryptChunk(chunk)
+        }
+        encryptor.finish()
+    }
+
+    @Benchmark
+    fun standaloneStreamingDecrypt1Mb() {
+        runBlocking {
+            val decryptor = standaloneSdk.standard().createStreamingDecryptor(streamedEdek, metadata)
+            for (offset in streamedEdoc.indices step CHUNK_LEN) {
+                chunk.clear().put(streamedEdoc, offset, minOf(CHUNK_LEN, streamedEdoc.size - offset)).flip()
+                decryptor.decryptChunk(chunk)
+            }
+            decryptor.finish()
         }
     }
 }

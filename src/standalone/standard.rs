@@ -758,9 +758,11 @@ pub(crate) mod test {
         chunks: &[&[u8]],
     ) -> (EdekWithKeyIdHeader, Vec<u8>) {
         let encryptor = client.create_streaming_encryptor(metadata).await.unwrap();
-        let mut edoc = Vec::new();
+        let mut edoc = encryptor.header();
         for chunk in chunks {
-            edoc.extend(encryptor.encrypt_chunk(chunk.to_vec()).unwrap());
+            let mut chunk = chunk.to_vec();
+            encryptor.encrypt_chunk(&mut chunk).unwrap();
+            edoc.extend(chunk);
         }
         edoc.extend(encryptor.finish().unwrap());
         (encryptor.edek(), edoc)
@@ -779,9 +781,11 @@ pub(crate) mod test {
             .unwrap();
         let mut out = Vec::new();
         for piece in edoc.chunks(chunk.max(1)) {
-            out.extend(decryptor.decrypt_chunk(piece.to_vec())?);
+            let mut piece = piece.to_vec();
+            let len = decryptor.decrypt_chunk(&mut piece)? as usize;
+            out.extend_from_slice(&piece[..len]);
         }
-        out.extend(decryptor.finish()?);
+        decryptor.finish()?;
         Ok(out)
     }
 

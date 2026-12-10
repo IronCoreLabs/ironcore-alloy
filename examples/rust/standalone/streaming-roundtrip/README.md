@@ -19,12 +19,13 @@ Success: decrypted.bin matches plaintext.bin (5242880 bytes).
 ## What it does
 
 1. Creates a 5 MiB sample `plaintext.bin` if one isn't already present.
-2. **Streaming encrypt**: reads `plaintext.bin` in chunks, feeds each through `encrypt_chunk`, and
-   writes the ciphertext to `plaintext.bin.enc`, finishing with `finish()` (which appends the
-   authentication tag). The EDEK (Encrypted Data Encryption Key, required to decrypt) is written
-   separately to `plaintext.bin.edek`.
-3. **Streaming decrypt**: reads `plaintext.bin.enc` in chunks back through `decrypt_chunk`, then
-   verifies the authentication tag with `finish()`, producing `decrypted.bin`.
+2. **Streaming encrypt**: writes the encryptor's `header()` to `plaintext.bin.enc`, then reads
+   `plaintext.bin` in chunks, encrypts each in place with `encrypt_chunk` and writes it, finishing
+   with the authentication tag from `finish()`. The EDEK (Encrypted Data Encryption Key, required to
+   decrypt) is written separately to `plaintext.bin.edek`.
+3. **Streaming decrypt**: reads `plaintext.bin.enc` in chunks, decrypts each in place with
+   `decrypt_chunk` (which returns how much of the chunk is now plaintext), then verifies the
+   authentication tag with `finish()`, producing `decrypted.bin`.
 4. Confirms `decrypted.bin` is identical to the original.
 
 The streamed output is byte-identical to the one-shot format, so `plaintext.bin.enc` could just as

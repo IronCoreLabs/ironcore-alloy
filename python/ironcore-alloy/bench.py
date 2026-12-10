@@ -74,6 +74,57 @@ def random_floats(dimensions: int):
     return [random.uniform(-1.0, 1.0) for _ in range(dimensions)]
 
 
+STREAMED_LEN = 1024 * 1024
+CHUNK_LEN = 64 * 1024
+
+
+async def standard_streaming_edoc(
+    sdk: ironcore_alloy.Standalone,
+    plaintext: bytes,
+    metadata: ironcore_alloy.AlloyMetadata,
+):
+    encryptor = await sdk.standard().create_streaming_encryptor(metadata)
+    header = encryptor.header()
+    body = bytearray(plaintext)
+    encryptor.encrypt_chunk(body)
+    return encryptor.edek(), header + body + encryptor.finish()
+
+
+async def standard_streaming_encrypt(
+    sdk: ironcore_alloy.Standalone,
+    plaintext: bytes,
+    metadata: ironcore_alloy.AlloyMetadata,
+):
+    encryptor = await sdk.standard().create_streaming_encryptor(metadata)
+    encryptor.header()
+    source = memoryview(plaintext)
+    chunk = bytearray(CHUNK_LEN)
+    for offset in range(0, len(plaintext), CHUNK_LEN):
+        chunk[:] = source[offset : offset + CHUNK_LEN]
+        encryptor.encrypt_chunk(chunk)
+    encryptor.finish()
+
+
+async def standard_streaming_decrypt(
+    sdk: ironcore_alloy.Standalone,
+    edek: bytes,
+    edoc: bytes,
+    metadata: ironcore_alloy.AlloyMetadata,
+):
+    decryptor = await sdk.standard().create_streaming_decryptor(edek, metadata)
+    source = memoryview(edoc)
+    chunk = bytearray(CHUNK_LEN)
+    for offset in range(0, len(edoc), CHUNK_LEN):
+        piece = source[offset : offset + CHUNK_LEN]
+        # A short piece can't be copied into `chunk`: the previous call still holds it unresizable.
+        if len(piece) == CHUNK_LEN:
+            chunk[:] = piece
+            decryptor.decrypt_chunk(chunk)
+        else:
+            decryptor.decrypt_chunk(bytearray(piece))
+    decryptor.finish()
+
+
 metadata = ironcore_alloy.AlloyMetadata.new_simple("tenant")
 key_bytes = "awholelotoftotallyrandomdatathatcanbeusedasasecurecryptokey".encode(
     "utf-8"
@@ -157,4 +208,25 @@ runner.bench_async_func(
 random_large_word = random_word(100 * 1000).encode("utf-8")
 runner.bench_async_func(
     "standard_roundtrip_100kb", standard_roundtrip, sdk, random_large_word, metadata
+)
+
+### standalone standard streaming
+streamed_plaintext = random.randbytes(STREAMED_LEN)
+streamed_edek, streamed_edoc = asyncio.run(
+    standard_streaming_edoc(sdk, streamed_plaintext, metadata)
+)
+runner.bench_async_func(
+    "standard_streaming_encrypt_1mb",
+    standard_streaming_encrypt,
+    sdk,
+    streamed_plaintext,
+    metadata,
+)
+runner.bench_async_func(
+    "standard_streaming_decrypt_1mb",
+    standard_streaming_decrypt,
+    sdk,
+    streamed_edek,
+    streamed_edoc,
+    metadata,
 )
