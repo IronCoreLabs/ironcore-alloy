@@ -1,6 +1,8 @@
 use super::config::SubscriptionConfiguration;
 use crate::errors::AlloyError;
-use ironcore_subscription_client::{CheckinConfig, Product, SubscriptionClient};
+use ironcore_subscription_client::{
+    CheckinConfig, Product, SubscriptionClient, SubscriptionClientError,
+};
 use once_cell::race::OnceBox;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -16,6 +18,19 @@ const CHECKIN_INTERVAL_HOURS: u64 = 1;
 
 /// Lease length plus this bounds usage past a `hard` cap only while the console is unreachable.
 const GRACE_PERIOD_HOURS: u64 = 48;
+
+const NO_RUNTIME_TO_START_ON: &str = "`Standalone` checks in with the IronCore subscription console and reports usage in the background, which needs a Tokio runtime. Make this call inside one, or enable ironcore-alloy's `owned-runtime` cargo feature to have `Standalone` run its own.";
+const NO_RUNTIME_TO_REPORT_ON: &str = "Usage could not be reported: the Tokio runtime this `Standalone` was constructed in has shut down, or is a current_thread runtime and this call was made outside it. What was pending stays in the cache directory for the next run.";
+
+/// The client's `NoRuntime` as `msg`, and its other errors unchanged.
+fn no_runtime_as(msg: &'static str) -> impl Fn(SubscriptionClientError) -> AlloyError {
+    move |error| match error {
+        SubscriptionClientError::NoRuntime => AlloyError::SubscriptionError {
+            msg: msg.to_string(),
+        },
+        other => other.into(),
+    }
+}
 
 pub(crate) struct Console {
     url: String,
@@ -135,7 +150,10 @@ impl Subscription {
         match client.as_ref() {
             Some(running) => Ok(running.clone()),
             None => {
-                let started = Arc::new(SubscriptionClient::new(self.config.clone())?);
+                let started = Arc::new(
+                    SubscriptionClient::new(self.config.clone())
+                        .map_err(no_runtime_as(NO_RUNTIME_TO_START_ON))?,
+                );
                 *client = Some(started.clone());
                 Ok(started)
             }
@@ -152,7 +170,9 @@ impl Subscription {
             });
         }
         match self.link().and_then(|link| lock(&link.client).take()) {
-            Some(client) => Ok(client.shutdown_blocking()?),
+            Some(client) => client
+                .shutdown_blocking()
+                .map_err(no_runtime_as(NO_RUNTIME_TO_REPORT_ON)),
             None => Ok(()),
         }
     }
@@ -161,7 +181,10 @@ impl Subscription {
     pub(crate) async fn flush_usage(&self) -> Result<(), AlloyError> {
         let client = self.link().and_then(|link| lock(&link.client).clone());
         match client {
-            Some(client) => Ok(client.flush_metrics().await?),
+            Some(client) => client
+                .flush_metrics()
+                .await
+                .map_err(no_runtime_as(NO_RUNTIME_TO_REPORT_ON)),
             None => Ok(()),
         }
     }

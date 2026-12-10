@@ -33,8 +33,8 @@ pub enum AlloyError {
         tsp_code: u16,
         msg: String,
     },
-    /// Error starting the subscription client, or checking in with or reporting usage to the IronCore
-    /// subscription console.
+    /// Error starting the background check-ins with the IronCore subscription console, checking in,
+    /// or reporting usage.
     SubscriptionError { msg: String },
 }
 

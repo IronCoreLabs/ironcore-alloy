@@ -59,7 +59,7 @@ Close the `Standalone` before the process exits so that usage it has not reporte
 - Kotlin and Java: `close()` releases the object and cannot report a failed delivery. `flushUsage()` can.
 - A vector operation after closing starts the background check-in again.
 - A forked child, such as a gunicorn worker under `--preload`, starts its own check-in on its first vector operation and reports only its own usage. Closing in a child that ran no vector operation returns at once.
-- Rust: the background work runs on the Tokio runtime `Standalone::new` is called in, and stops when that runtime is dropped. `close()` blocks, so inside a runtime it returns an error and `flush_usage()` is the call to make. To construct `Standalone` outside a Tokio runtime, enable the `owned-runtime` cargo feature, which gives the subscription client a thread of its own. The Python, Kotlin and Java libraries are built with it.
+- Rust: the background work runs on the Tokio runtime `Standalone::new` is called in, and stops when that runtime is dropped. `close()` blocks, so inside a runtime it returns an error and `flush_usage()` is the call to make. To construct `Standalone` outside a Tokio runtime, enable the `owned-runtime` cargo feature, which gives that work a thread of its own. The Python, Kotlin and Java libraries are built with it.
 
 ## Building Locally
 
