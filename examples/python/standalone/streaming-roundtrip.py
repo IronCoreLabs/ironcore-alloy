@@ -10,14 +10,18 @@ CHUNK_SIZE = 64 * 1024
 async def encrypt_file(sdk, metadata, input_path, output_path):
     """Stream-encrypt input_path -> output_path, returning the EDEK to store alongside it.
 
-    The EDEK is available immediately from the encryptor; the streamed output is the ciphertext
-    chunks followed by the authentication tag emitted by finish().
+    The EDEK is available immediately from the encryptor; the streamed output is the header, the
+    chunks as encrypt_chunk() produces them, and the authentication tag returned by finish().
     """
     encryptor = await sdk.standard().create_streaming_encryptor(metadata)
+    buffer = bytearray(CHUNK_SIZE)
     with open(input_path, "rb") as reader, open(output_path, "wb") as writer:
-        while chunk := reader.read(CHUNK_SIZE):
-            writer.write(encryptor.encrypt_chunk(chunk))
-        # Flush the final bytes and the authentication tag.
+        writer.write(encryptor.header())
+        while read := reader.readinto(buffer):
+            # encrypt_chunk works on a whole bytearray, so a short final read gets its own.
+            chunk = buffer if read == CHUNK_SIZE else buffer[:read]
+            encryptor.encrypt_chunk(chunk)
+            writer.write(chunk)
         writer.write(encryptor.finish())
     return encryptor.edek()
 
@@ -33,14 +37,17 @@ async def decrypt_file(sdk, metadata, input_path, edek, output_path):
     failure.
     """
     decryptor = await sdk.standard().create_streaming_decryptor(edek, metadata)
+    buffer = bytearray(CHUNK_SIZE)
     temp_path = output_path + ".tmp"
     try:
         with open(input_path, "rb") as reader, open(temp_path, "wb") as writer:
-            while chunk := reader.read(CHUNK_SIZE):
+            while read := reader.readinto(buffer):
+                chunk = buffer if read == CHUNK_SIZE else buffer[:read]
                 # UNVERIFIED plaintext: written only to the temp file, not yet trusted.
-                writer.write(decryptor.decrypt_chunk(chunk))
+                plaintext_len = decryptor.decrypt_chunk(chunk)
+                writer.write(memoryview(chunk)[:plaintext_len])
             # Verify the tag; an error here means nothing written so far was authenticated.
-            writer.write(decryptor.finish())
+            decryptor.finish()
     except alloy.AlloyError as e:
         os.remove(temp_path)
         raise SystemExit(f"Decryption failed authentication; discarded unverified output: {e}")

@@ -12,7 +12,7 @@ use std::{
     process::{Command, Stdio},
     sync::Arc,
 };
-use uniffi_bindgen::{BindgenLoader, BindgenPaths, GlobalConfig};
+use uniffi_bindgen::{BindgenLoader, BindgenPaths, CargoMetadataOptions, GlobalConfig};
 
 pub type TestResult = Result<(), AlloyError>;
 
@@ -100,7 +100,7 @@ pub(crate) fn clean_generated_dir(dir: &Path) -> Result<(), Box<dyn Error>> {
 
 pub(crate) fn create_bindgen_loader() -> Result<BindgenLoader, Box<dyn Error>> {
     let mut paths = BindgenPaths::default();
-    paths.add_cargo_metadata_layer(false)?;
+    paths.add_cargo_metadata_layer(CargoMetadataOptions::default())?;
     Ok(BindgenLoader::new(paths, GlobalConfig::default()))
 }
 
