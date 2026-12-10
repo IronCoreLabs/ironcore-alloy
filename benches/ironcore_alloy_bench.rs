@@ -1,7 +1,9 @@
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use ironcore_alloy::saas_shield::config::SaasShieldConfiguration;
 use ironcore_alloy::standalone::config::{
-    RotatableSecret, StandaloneConfiguration, StandaloneSecret, StandardSecrets, VectorSecret,
+    RotatableSecret, StandaloneConfiguration, StandaloneSecret, StandardSecrets,
+    SubscriptionConfiguration, VectorSecret,
 };
 use ironcore_alloy::standard::{
     EncryptedDocument, PlaintextDocument, PlaintextDocuments, StandardDocumentOps,
@@ -54,7 +56,17 @@ fn benches(c: &mut Criterion) {
 
     let config =
         StandaloneConfiguration::new(standard_secrets, deterministic_secrets, vector_secrets);
-    let sdk = Standalone::new(&config);
+    let cache_dir = tempfile::tempdir().unwrap();
+    let mut secret_key = [0u8; 32];
+    rng.fill_bytes(&mut secret_key);
+    let subscription = SubscriptionConfiguration::new(
+        mock_console::AccessKey::random().to_string(),
+        format!("sk_{}", URL_SAFE_NO_PAD.encode(secret_key)),
+        cache_dir.path().to_string_lossy().into_owned(),
+    )
+    .unwrap();
+    let sdk = Standalone::new(&config, &subscription)
+        .expect("run under the mock console: `cargo run -p mock-console -- cargo bench`");
     let metadata = AlloyMetadata::new_simple(TenantId("tenant".to_string()));
 
     let range = Uniform::new(-1.0, 1.0).unwrap();

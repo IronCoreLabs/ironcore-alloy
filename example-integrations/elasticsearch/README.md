@@ -48,7 +48,14 @@ Starting with a dataset of books, this example:
 docker-compose -f elasticsearch/docker-compose.yml up -d
 ```
 
-4. Run the example:
+4. Export your IronCore subscription keys (see [Subscription](../../README.md#subscription) for where they come from):
+
+```
+export ICL_ACCESS_KEY=<your access key>
+export ICL_SECRET_KEY=<your secret key>
+```
+
+5. Run the example:
 
 ```
 hatch shell

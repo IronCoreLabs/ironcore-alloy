@@ -1,13 +1,15 @@
 from ironcore_alloy import *
-import time, random, string, asyncio, statistics
+import time, random, string, asyncio, statistics, secrets, tempfile
 import pyperf
 
-# Run this benchmark with `hatch run bench:bench`
+# Run this benchmark with `cargo run -p mock-console -- hatch run bench:bench`
 # Review stats with `hatch run bench:stats`
 
 
 ## STANDALONE
-def create_sdk_shared_key(key_bytes: bytearray) -> ironcore_alloy.Standalone:
+def create_sdk_shared_key(
+    key_bytes: bytearray, cache_dir: str
+) -> ironcore_alloy.Standalone:
     secret = ironcore_alloy.Secret(key_bytes)
     standalone_secret = ironcore_alloy.StandaloneSecret(1, secret)
     rotatable_secret = ironcore_alloy.RotatableSecret(standalone_secret, None)
@@ -17,7 +19,13 @@ def create_sdk_shared_key(key_bytes: bytearray) -> ironcore_alloy.Standalone:
     config = ironcore_alloy.StandaloneConfiguration(
         standard_secrets, deterministic_secrets, vector_secrets
     )
-    sdk = ironcore_alloy.Standalone(config)
+    # The mock console leases to any access key.
+    subscription = ironcore_alloy.SubscriptionConfiguration(
+        "ak_" + secrets.token_urlsafe(12),
+        "sk_" + secrets.token_urlsafe(32),
+        cache_dir,
+    )
+    sdk = ironcore_alloy.Standalone(config, subscription)
     return sdk
 
 
@@ -129,7 +137,8 @@ metadata = ironcore_alloy.AlloyMetadata.new_simple("tenant")
 key_bytes = "awholelotoftotallyrandomdatathatcanbeusedasasecurecryptokey".encode(
     "utf-8"
 )
-sdk = create_sdk_shared_key(key_bytes)
+cache_dir = tempfile.TemporaryDirectory()
+sdk = create_sdk_shared_key(key_bytes, cache_dir.name)
 
 runner = pyperf.Runner()
 runner.metadata["description"] = "Run the IronCore Alloy benchmarks."
@@ -230,3 +239,6 @@ runner.bench_async_func(
     streamed_edoc,
     metadata,
 )
+
+sdk.close()
+cache_dir.cleanup()

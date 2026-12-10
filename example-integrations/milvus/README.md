@@ -21,6 +21,13 @@ Start up Milvus locally:
 docker compose up -d
 ```
 
+Export your IronCore subscription keys (see [Subscription](../../README.md#subscription) for where they come from):
+
+```
+export ICL_ACCESS_KEY=<your access key>
+export ICL_SECRET_KEY=<your secret key>
+```
+
 Ensure that `http://localhost:9091/healthz` reports OK, then run the example:
 
 ```

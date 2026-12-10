@@ -4,6 +4,7 @@ import com.ironcorelabs.ironcore_alloy_java.*;
 import org.openjdk.jmh.annotations.*;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
@@ -61,7 +62,7 @@ public class StandaloneBenchmark {
             );
 
         standaloneConfig = new StandaloneConfiguration(standardSecrets, deterministicSecrets, vectorSecrets);
-        standaloneSdk = new Standalone(standaloneConfig);
+        standaloneSdk = new Standalone(standaloneConfig, randomSubscription());
         smallWord = new PlaintextBytes(randomWord(10).getBytes());
         mediumWord = new PlaintextBytes(randomWord(10 * 1000).getBytes());
         largeWord = new PlaintextBytes(randomWord(100 * 1000).getBytes());
@@ -87,6 +88,19 @@ public class StandaloneBenchmark {
             result[i] = source[ThreadLocalRandom.current().nextInt(source.length)];
         }
         return new String(result);
+    }
+
+    // The mock console leases to any access key.
+    private static SubscriptionConfiguration randomSubscription() throws Exception {
+        Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
+        byte[] keyId = new byte[12];
+        byte[] secretKey = new byte[32];
+        ThreadLocalRandom.current().nextBytes(keyId);
+        ThreadLocalRandom.current().nextBytes(secretKey);
+        return new SubscriptionConfiguration(
+            "ak_" + encoder.encodeToString(keyId),
+            "sk_" + encoder.encodeToString(secretKey),
+            Files.createTempDirectory("ironcore-alloy-benchmark").toString());
     }
 
     @Benchmark

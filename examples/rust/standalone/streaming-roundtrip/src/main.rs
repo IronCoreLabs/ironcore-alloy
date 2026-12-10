@@ -18,7 +18,9 @@ use std::{
 use ironcore_alloy::{
     AlloyMetadata, EncryptedBytes, Secret, Standalone, TenantId,
     errors::AlloyError,
-    standalone::config::{StandaloneConfiguration, StandaloneSecret, StandardSecrets},
+    standalone::config::{
+        StandaloneConfiguration, StandaloneSecret, StandardSecrets, SubscriptionConfiguration,
+    },
     standard::{EdekWithKeyIdHeader, StandardDocumentOps},
     streaming::DEFAULT_CHUNK_SIZE,
 };
@@ -41,7 +43,16 @@ async fn main() {
         HashMap::new(),
     );
 
-    let standalone = Standalone::new(&config);
+    let subscription = SubscriptionConfiguration::new(
+        env::var("ICL_ACCESS_KEY").expect("ICL_ACCESS_KEY env variable must be set."),
+        env::var("ICL_SECRET_KEY").expect("ICL_SECRET_KEY env variable must be set."),
+        env::temp_dir()
+            .join("ironcore-alloy")
+            .to_string_lossy()
+            .into_owned(),
+    )
+    .unwrap();
+    let standalone = Standalone::new(&config, &subscription).unwrap();
     let metadata = AlloyMetadata::new_simple(TenantId("tenant".to_string()));
 
     // Create a sample input file if one doesn't exist, so the example is self-contained. In a real
@@ -83,6 +94,12 @@ async fn main() {
         "Success: decrypted.bin matches {input_path} ({} bytes).",
         original.len()
     );
+
+    // `close()` blocks, so inside a Tokio runtime usage is reported with `flush_usage()`.
+    standalone
+        .flush_usage()
+        .await
+        .expect("Failed to report usage.");
 }
 
 /// Stream-encrypt `input_path` to `output_path`, returning the EDEK to store alongside it.

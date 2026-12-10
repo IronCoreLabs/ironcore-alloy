@@ -1,4 +1,5 @@
 use super::config::VectorSecret;
+use super::subscription::Subscription;
 use crate::alloy_client_trait::DecomposedHeader;
 use crate::errors::AlloyError;
 use crate::standalone::config::RotatableSecret;
@@ -21,12 +22,14 @@ use std::sync::{Arc, Mutex};
 pub struct StandaloneVectorClient {
     config: Arc<HashMap<SecretPath, Arc<VectorSecret>>>,
     rng: Arc<Mutex<OurReseedingRng>>,
+    subscription: Arc<Subscription>,
 }
 impl StandaloneVectorClient {
-    pub(crate) fn new(config: StandaloneConfiguration) -> Self {
+    pub(crate) fn new(config: StandaloneConfiguration, subscription: Arc<Subscription>) -> Self {
         Self {
             config: config.vector.clone(),
             rng: util::create_rng_maybe_seeded(config.test_rng_seed),
+            subscription,
         }
     }
     pub(crate) fn rotate_vector(
@@ -169,6 +172,7 @@ impl VectorOps for StandaloneVectorClient {
         plaintext_vector: PlaintextVector,
         metadata: &AlloyMetadata,
     ) -> Result<EncryptedVector, AlloyError> {
+        self.subscription.client()?;
         self.encrypt_sync(plaintext_vector, metadata)
     }
 
@@ -180,6 +184,7 @@ impl VectorOps for StandaloneVectorClient {
         plaintext_vectors: PlaintextVectors,
         metadata: &AlloyMetadata,
     ) -> Result<VectorEncryptBatchResult, AlloyError> {
+        self.subscription.client()?;
         let batch_result = perform_batch_action(plaintext_vectors.0, |plaintext_vector| {
             self.encrypt_sync(plaintext_vector, metadata)
         });
@@ -196,6 +201,7 @@ impl VectorOps for StandaloneVectorClient {
         encrypted_vector: EncryptedVector,
         metadata: &AlloyMetadata,
     ) -> Result<PlaintextVector, AlloyError> {
+        self.subscription.client()?;
         self.decrypt_sync(encrypted_vector, metadata)
     }
 
@@ -208,6 +214,7 @@ impl VectorOps for StandaloneVectorClient {
         encrypted_vectors: EncryptedVectors,
         metadata: &AlloyMetadata,
     ) -> Result<VectorDecryptBatchResult, AlloyError> {
+        self.subscription.client()?;
         let batch_result = perform_batch_action(encrypted_vectors.0, |encrypted_vector| {
             self.decrypt_sync(encrypted_vector, metadata)
         });
@@ -224,6 +231,7 @@ impl VectorOps for StandaloneVectorClient {
         vectors_to_query: PlaintextVectors,
         metadata: &AlloyMetadata,
     ) -> Result<GenerateVectorQueryResult, AlloyError> {
+        self.subscription.client()?;
         vectors_to_query
             .0
             .into_iter()
@@ -376,6 +384,7 @@ mod test {
 
         StandaloneVectorClient {
             rng: k,
+            subscription: crate::standalone::subscription::test_support::shared(),
             config: Arc::new(
                 [(
                     SecretPath("secret_path".to_string()),
@@ -421,6 +430,7 @@ mod test {
 
         StandaloneVectorClient {
             rng,
+            subscription: crate::standalone::subscription::test_support::shared(),
             config: Arc::new(
                 [(
                     SecretPath("secret_path".to_string()),
@@ -494,7 +504,10 @@ mod test {
             .into(),
             1,
         );
-        let ironcore_alloy = StandaloneVectorClient::new(Arc::try_unwrap(seeded_config).unwrap());
+        let ironcore_alloy = StandaloneVectorClient::new(
+            Arc::try_unwrap(seeded_config).unwrap(),
+            crate::standalone::subscription::test_support::shared(),
+        );
         let plaintext = PlaintextVector {
             plaintext_vector: vec![1., 2., 3., 4., 5.],
             secret_path: SecretPath("secret_path".to_string()),

@@ -70,12 +70,12 @@ public class IroncoreAlloyTest {
                 new StandaloneSecret(1, new Secret(keyByteArray))
             )));
         config = new StandaloneConfiguration(standardSecrets, deterministicSecrets, vectorSecrets);
-        sdk = new Standalone(config);
-        seededSdk = new Standalone(StandaloneConfiguration.newSeededForTesting(standardSecrets, deterministicSecrets, vectorSecrets,1));
+        sdk = new Standalone(config, TestSubscription.create().configuration());
+        seededSdk = new Standalone(StandaloneConfiguration.newSeededForTesting(standardSecrets, deterministicSecrets, vectorSecrets,1), TestSubscription.create().configuration());
         sdkWithScaling = new Standalone(new StandaloneConfiguration(standardSecrets, deterministicSecrets,
                 Map.of(new SecretPath(""), VectorSecret.newWithScalingFactor(approximationFactor, new RotatableSecret(
                         new StandaloneSecret(2, new Secret(keyByteArray)),
-                        new StandaloneSecret(1, new Secret(keyByteArray)))))));
+                        new StandaloneSecret(1, new Secret(keyByteArray)))))), TestSubscription.create().configuration());
         IroncoreAlloyTest.JavaHttpClient httpClient = new IroncoreAlloyTest.JavaHttpClient();
         integrationSdk = new SaasShield(new SaasShieldConfiguration("http://localhost:32804", "0WUaXesNgbTAuLwn", 1.1f, httpClient, false, true));
     } 
@@ -168,7 +168,7 @@ public class IroncoreAlloyTest {
             ))
         );
         StandaloneConfiguration config2 = new StandaloneConfiguration(standardSecrets, deterministicSecrets, vectorSecrets2);
-        Standalone sdk2 = new Standalone(config2);
+        Standalone sdk2 = new Standalone(config2, TestSubscription.create().configuration());
         float[] ciphertext = new float[]{4422816.0f, 15091436.0f, 9409391.0f};
         byte[] iclMetadata = base64ToByteArray("AAAAAoEACgxFUZiS8PORQubGnk8SIJKbkabplwXSyzEJvXKalrg+Os+OCyDFzMZ2Tf3rei8g");
         EncryptedVector encrypted = new EncryptedVector(ciphertext, new SecretPath(""), new DerivationPath(""), new EncryptedBytes(iclMetadata));
@@ -188,7 +188,7 @@ public class IroncoreAlloyTest {
             ))
         );
         StandaloneConfiguration config3 = new StandaloneConfiguration(standardSecrets, deterministicSecrets, vectorSecrets3);
-        Standalone sdk3 = new Standalone(config3);
+        Standalone sdk3 = new Standalone(config3, TestSubscription.create().configuration());
         PlaintextVector decrypted = sdk3.vector().decrypt(rotated.successes().get(testVecId), metadata).get();
         float[] expected = new float[]{1.0f, 2.0f, 3.0f};
         for (int i = 0; i < decrypted.plaintextVector().length; i++) {

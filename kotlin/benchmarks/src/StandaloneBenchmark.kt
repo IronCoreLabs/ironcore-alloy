@@ -2,6 +2,8 @@ package test
 
 import com.ironcorelabs.ironcore_alloy.*
 import java.nio.ByteBuffer
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.Base64
 import java.util.Random
 import java.util.concurrent.*
@@ -11,6 +13,9 @@ import kotlinx.coroutines.*
 import org.openjdk.jmh.annotations.*
 
 fun String.base64ToByteArray(): ByteArray = Base64.getDecoder().decode(this)
+
+fun randomBase64Url(byteCount: Int): String =
+        Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(byteCount).also(Random()::nextBytes))
 
 private const val STREAMED_LEN = 1024 * 1024
 private const val CHUNK_LEN = 64 * 1024
@@ -55,7 +60,14 @@ class StandaloneBenchmark {
             )
     val standaloneConfig =
             StandaloneConfiguration(standardSecrets, deterministicSecrets, vectorSecrets)
-    val standaloneSdk = Standalone(standaloneConfig)
+    val subscriptionCacheDir: Path = Files.createTempDirectory("ironcore-alloy-benchmark")
+    val subscriptionConfig =
+            SubscriptionConfiguration(
+                    "ak_" + randomBase64Url(12),
+                    "sk_" + randomBase64Url(32),
+                    subscriptionCacheDir.toString()
+            )
+    val standaloneSdk = Standalone(standaloneConfig, subscriptionConfig)
 
     val metadata = AlloyMetadata.newSimple("tenant-gcp-l")
 
@@ -81,6 +93,12 @@ class StandaloneBenchmark {
             streamedEdoc = header + ciphertext + encryptor.finish()
             streamedEdek = encryptor.edek()
         }
+    }
+
+    @TearDown
+    fun tearDown() {
+        standaloneSdk.close()
+        subscriptionCacheDir.toFile().deleteRecursively()
     }
 
     @State(Scope.Thread)

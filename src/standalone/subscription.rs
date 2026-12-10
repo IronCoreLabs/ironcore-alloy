@@ -1,0 +1,412 @@
+use super::config::SubscriptionConfiguration;
+use crate::errors::AlloyError;
+use ironcore_subscription_client::{CheckinConfig, Product, SubscriptionClient};
+use once_cell::race::OnceBox;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+const PRODUCTION_CONSOLE_URL: &str = "https://subscription.ironcorelabs.com";
+#[cfg(feature = "dev-subscription")]
+const CONSOLE_URL_VAR: &str = "SUBSCRIPTION_CONSOLE_URL";
+#[cfg(feature = "dev-subscription")]
+const PUBLIC_KEY_VAR: &str = "SUBSCRIPTION_PUBLIC_KEY";
+
+/// Usage past a `hard` cap runs until the first check-in after the console has received it: up to
+/// this interval plus the client's reporting lag of up to 5 minutes.
+const CHECKIN_INTERVAL_HOURS: u64 = 1;
+
+/// Lease length plus this bounds usage past a `hard` cap only while the console is unreachable.
+const GRACE_PERIOD_HOURS: u64 = 48;
+
+pub(crate) struct Console {
+    url: String,
+    #[cfg(feature = "dev-subscription")]
+    public_keys: Vec<ironcore_subscription_client::TrustedKey>,
+}
+
+impl Console {
+    #[cfg(not(feature = "dev-subscription"))]
+    pub(crate) fn resolve() -> Result<Self, AlloyError> {
+        Ok(Self {
+            url: PRODUCTION_CONSOLE_URL.to_string(),
+        })
+    }
+
+    #[cfg(feature = "dev-subscription")]
+    pub(crate) fn resolve() -> Result<Self, AlloyError> {
+        let public_keys =
+            std::env::var(PUBLIC_KEY_VAR).map_err(|_| AlloyError::InvalidConfiguration {
+                msg: format!(
+                    "A `dev-subscription` build needs {PUBLIC_KEY_VAR} set to the subscription console's lease signing keys."
+                ),
+            })?;
+        let url =
+            std::env::var(CONSOLE_URL_VAR).unwrap_or_else(|_| PRODUCTION_CONSOLE_URL.to_string());
+        Self::new(url, &public_keys)
+    }
+
+    #[cfg(feature = "dev-subscription")]
+    pub(crate) fn new(url: String, public_keys: &str) -> Result<Self, AlloyError> {
+        let public_keys =
+            ironcore_subscription_client::parse_trusted_keys(public_keys).map_err(|e| {
+                AlloyError::InvalidConfiguration {
+                    msg: format!("{PUBLIC_KEY_VAR}: {e}"),
+                }
+            })?;
+        Ok(Self { url, public_keys })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ProcessId(u32);
+
+impl ProcessId {
+    fn current() -> Self {
+        Self(std::process::id())
+    }
+}
+
+/// One process's client, locked only by the process that made the link. A lock another thread held
+/// at a fork stays held in the child, and `OnceLock` waits on a thread that is mid-initialization.
+struct Link {
+    process: ProcessId,
+    client: Mutex<Option<Arc<SubscriptionClient>>>,
+    next: OnceBox<Link>,
+}
+
+/// Gives each process its own subscription client.
+pub(crate) struct Subscription {
+    config: CheckinConfig,
+    links: OnceBox<Link>,
+}
+
+impl Subscription {
+    /// Loads the cached lease and starts the check-in and usage loops. Does not wait on the
+    /// network.
+    pub(crate) fn start(
+        configuration: &SubscriptionConfiguration,
+        console: Console,
+    ) -> Result<Self, AlloyError> {
+        let subscription = Self {
+            config: CheckinConfig {
+                credential: configuration.credential.clone(),
+                product_id: Product::CloakedAi,
+                product_version: env!("CARGO_PKG_VERSION").to_string(),
+                fingerprint: None,
+                server_url: console.url,
+                #[cfg(feature = "dev-subscription")]
+                public_keys: console.public_keys,
+                cache_dir: configuration.cache_dir.clone(),
+                grace_period_hours: GRACE_PERIOD_HOURS,
+                checkin_interval_hours: CHECKIN_INTERVAL_HOURS,
+            },
+            links: OnceBox::new(),
+        };
+        subscription.client()?;
+        Ok(subscription)
+    }
+
+    fn link(&self) -> Option<&Link> {
+        let process = ProcessId::current();
+        std::iter::successors(self.links.get(), |link| link.next.get())
+            .find(|link| link.process == process)
+    }
+
+    fn link_or_new(&self) -> &Link {
+        let process = ProcessId::current();
+        let mut slot = &self.links;
+        loop {
+            let link = slot.get_or_init(|| {
+                Box::new(Link {
+                    process,
+                    client: Mutex::new(None),
+                    next: OnceBox::new(),
+                })
+            });
+            if link.process == process {
+                return link;
+            }
+            slot = &link.next;
+        }
+    }
+
+    /// This process's client, started if a fork or `close()` left the process without one.
+    pub(crate) fn client(&self) -> Result<Arc<SubscriptionClient>, AlloyError> {
+        let mut client = lock(&self.link_or_new().client);
+        match client.as_ref() {
+            Some(running) => Ok(running.clone()),
+            None => {
+                let started = Arc::new(SubscriptionClient::new(self.config.clone())?);
+                *client = Some(started.clone());
+                Ok(started)
+            }
+        }
+    }
+
+    /// Reports pending usage and stops this process's client, blocking until both are done. Starts
+    /// no client in a process that has none.
+    pub(crate) fn close(&self) -> Result<(), AlloyError> {
+        if tokio::runtime::Handle::try_current().is_ok() {
+            return Err(AlloyError::SubscriptionError {
+                msg: "`close()` blocks, so it can't be called inside a Tokio runtime. Await `flush_usage()` there."
+                    .to_string(),
+            });
+        }
+        match self.link().and_then(|link| lock(&link.client).take()) {
+            Some(client) => Ok(client.shutdown_blocking()?),
+            None => Ok(()),
+        }
+    }
+
+    /// Reports pending usage and leaves this process's client running.
+    pub(crate) async fn flush_usage(&self) -> Result<(), AlloyError> {
+        let client = self.link().and_then(|link| lock(&link.client).clone());
+        match client {
+            Some(client) => Ok(client.flush_metrics().await?),
+            None => Ok(()),
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::*;
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use ironcore_subscription_client::{ACCESS_KEY_PREFIX, SECRET_KEY_PREFIX};
+    use mock_console::{AccessKey, Activity, MockConsole};
+    use std::sync::LazyLock;
+
+    static CONSOLE: LazyLock<MockConsole> =
+        LazyLock::new(|| MockConsole::start().expect("the mock console binds a loopback port"));
+
+    pub(crate) fn console() -> Console {
+        Console::new(CONSOLE.url(), &CONSOLE.public_key()).expect("the mock console's key parses")
+    }
+
+    /// A credential no other test holds, so the mock console's record of it is this test's alone.
+    pub(crate) struct TestSubscription {
+        access_key: AccessKey,
+        pub(crate) configuration: Arc<SubscriptionConfiguration>,
+        _cache_dir: tempfile::TempDir,
+    }
+
+    impl TestSubscription {
+        pub(crate) fn new() -> Self {
+            let access_key = AccessKey::random();
+            let secret_key = format!(
+                "{SECRET_KEY_PREFIX}{}",
+                URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>())
+            );
+            let cache_dir = tempfile::tempdir().expect("a temporary cache directory");
+            let configuration = SubscriptionConfiguration::new(
+                access_key.to_string(),
+                secret_key,
+                cache_dir.path().to_string_lossy().into_owned(),
+            )
+            .expect("a well-formed credential");
+            Self {
+                access_key,
+                configuration,
+                _cache_dir: cache_dir,
+            }
+        }
+
+        pub(crate) fn activity(&self) -> Activity {
+            CONSOLE.activity(&self.access_key)
+        }
+    }
+
+    /// For tests that need a vector client and nothing of its subscription. Started on a plain
+    /// thread, where the client takes the owned runtime, which outlives the test that asks first.
+    pub(crate) fn shared() -> Arc<Subscription> {
+        static SHARED: LazyLock<Arc<Subscription>> = LazyLock::new(|| {
+            std::thread::spawn(|| {
+                let configuration = SubscriptionConfiguration::new(
+                    format!("{ACCESS_KEY_PREFIX}shared-by-unit-tests"),
+                    format!("{SECRET_KEY_PREFIX}{}", URL_SAFE_NO_PAD.encode([7; 32])),
+                    std::env::temp_dir()
+                        .join("ironcore-alloy-unit-tests")
+                        .to_string_lossy()
+                        .into_owned(),
+                )
+                .expect("a well-formed credential");
+                Arc::new(
+                    Subscription::start(&configuration, console())
+                        .expect("the subscription starts on the owned runtime"),
+                )
+            })
+            .join()
+            .expect("the thread starting the shared subscription finishes")
+        });
+        SHARED.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_support::{TestSubscription, console};
+    use crate::errors::AlloyError;
+    use crate::standalone::config::{
+        RotatableSecret, StandaloneConfiguration, StandaloneSecret, StandardSecrets, VectorSecret,
+    };
+    use crate::vector::{PlaintextVector, VectorOps};
+    use crate::{AlloyMetadata, DerivationPath, Secret, SecretPath, Standalone, TenantId};
+    use futures::executor::block_on;
+    use ironcore_subscription_client::CounterName;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    fn counter() -> CounterName {
+        CounterName::from("operations")
+    }
+    const PATIENCE: Duration = Duration::from_secs(10);
+
+    fn standalone(test: &TestSubscription) -> Arc<Standalone> {
+        let secret = StandaloneSecret::new(1, Secret::new(vec![7; 32]).unwrap());
+        let vector_secret =
+            VectorSecret::new(2.0, RotatableSecret::new(Some(secret), None).unwrap());
+        let config = StandaloneConfiguration::new(
+            StandardSecrets::new(None, vec![]).unwrap(),
+            HashMap::new(),
+            [(SecretPath("path".to_string()), vector_secret)].into(),
+        );
+        Standalone::with_console(&config, &test.configuration, console()).unwrap()
+    }
+
+    async fn encrypt_a_vector(standalone: &Standalone) {
+        standalone
+            .vector()
+            .encrypt(
+                PlaintextVector {
+                    plaintext_vector: vec![0.1, 0.2, 0.3],
+                    secret_path: SecretPath("path".to_string()),
+                    derivation_path: DerivationPath("derivation".to_string()),
+                },
+                &AlloyMetadata::new_simple(TenantId("tenant".to_string())),
+            )
+            .await
+            .unwrap();
+    }
+
+    async fn record_usage(standalone: &Standalone, count: u64) {
+        standalone
+            .subscription
+            .client()
+            .unwrap()
+            .record_metric(counter().as_str(), count)
+            .await;
+    }
+
+    fn wait_until(what: &str, holds: impl Fn() -> bool) {
+        let deadline = Instant::now() + PATIENCE;
+        while !holds() {
+            assert!(Instant::now() < deadline, "timed out waiting until {what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn standalone_built_outside_a_runtime_checks_in() {
+        let test = TestSubscription::new();
+        let _standalone = standalone(&test);
+
+        wait_until("the console gets a lease request", || {
+            test.activity().lease_requests == 1
+        });
+    }
+
+    #[test]
+    fn close_reports_pending_usage() {
+        let test = TestSubscription::new();
+        let standalone = standalone(&test);
+        block_on(record_usage(&standalone, 3));
+
+        standalone.close().unwrap();
+
+        assert_eq!(test.activity().usage(&counter()), 3);
+    }
+
+    #[test]
+    fn flush_usage_reports_and_keeps_checking_in() {
+        let test = TestSubscription::new();
+        let standalone = standalone(&test);
+        wait_until("the client's lease request arrives", || {
+            test.activity().lease_requests == 1
+        });
+        block_on(record_usage(&standalone, 2));
+
+        block_on(standalone.flush_usage()).unwrap();
+        assert_eq!(test.activity().usage(&counter()), 2);
+
+        block_on(encrypt_a_vector(&standalone));
+        block_on(record_usage(&standalone, 1));
+        block_on(standalone.flush_usage()).unwrap();
+        let activity = test.activity();
+        assert_eq!(activity.usage(&counter()), 3);
+        assert_eq!(
+            activity.lease_requests, 1,
+            "a restarted client checks in again"
+        );
+    }
+
+    #[test]
+    fn vector_operation_after_close_checks_in_again() {
+        let test = TestSubscription::new();
+        let standalone = standalone(&test);
+        wait_until("the first client's lease request arrives", || {
+            test.activity().lease_requests == 1
+        });
+        standalone.close().unwrap();
+        standalone.close().unwrap();
+
+        block_on(encrypt_a_vector(&standalone));
+
+        wait_until("the restarted client's lease request arrives", || {
+            test.activity().lease_requests == 2
+        });
+    }
+
+    #[tokio::test]
+    async fn close_inside_a_runtime_is_an_error_and_flush_usage_reports() {
+        let test = TestSubscription::new();
+        let standalone = standalone(&test);
+        record_usage(&standalone, 4).await;
+
+        assert!(matches!(
+            standalone.close(),
+            Err(AlloyError::SubscriptionError { .. })
+        ));
+        standalone.flush_usage().await.unwrap();
+
+        assert_eq!(test.activity().usage(&counter()), 4);
+    }
+
+    /// A client on a runtime of its own would check in while nothing drives the host's.
+    #[test]
+    fn host_runtime_runs_the_client() {
+        let test = TestSubscription::new();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let _standalone = runtime.block_on(async { standalone(&test) });
+
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(test.activity().lease_requests, 0);
+
+        runtime.block_on(async {
+            let deadline = Instant::now() + PATIENCE;
+            while test.activity().lease_requests == 0 {
+                assert!(
+                    Instant::now() < deadline,
+                    "the host runtime never checked in"
+                );
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        });
+    }
+}

@@ -4,9 +4,14 @@
 - Java: a call that returns an error no longer leaks native memory, and an object passed as an argument can no longer be freed by the garbage collector during the call.
 - Python: `from ironcore_alloy import *` now also imports the type aliases, such as `TenantId`, `FieldId` and `PlaintextBytes`.
 - Streaming chunks are no longer copied across the language boundary, or copied again inside Rust to authenticate them.
+- `Standalone` reports usage to the IronCore subscription console: `close()` reports what is pending and stops the background check-in, and `flush_usage()` reports and keeps running. Python's `Standalone` is a context manager, and closing a Kotlin or Java `Standalone` (`use { }`, try-with-resources, a shutdown hook) reports as well. Kotlin and Java name the explicit call `shutdown()`.
 
 ### Breaking Changes
 
+- `Standalone` now needs an IronCore subscription. Its constructor takes a `SubscriptionConfiguration` (access key, secret key, cache directory) after the `StandaloneConfiguration`, and returns an error where it could not fail before. AGPL and evaluation use needs keys too. See [Subscription](README.md#subscription) for where they come from and what the SDK sends.
+- `AlloyError` has a new `SubscriptionError` variant.
+- Rust: `Standalone::new` has to be called inside a Tokio runtime, or with the new `owned-runtime` cargo feature enabled.
+- The native library in the Python, Kotlin and Java packages is larger: it now carries the subscription client's HTTP and TLS stack.
 - Rust: the minimum supported Rust version is now 1.95.0, the minimum uniffi 0.33 supports.
 - Streaming encryption, and streaming standard decryption, now work in place on the caller's buffer:
   - `encrypt_chunk(chunk)` on `StreamingStandardEncryptor` and `StreamingStandardAttachedEncryptor` encrypts `chunk` in place and returns nothing. Write the new `header()` before the first chunk; `encrypt_chunk` and `finish()` return `InvalidInput` until `header()` has been called. `finish()` returns only the authentication tag.

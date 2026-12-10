@@ -14,6 +14,8 @@ jobs:
       # This should stay in sync with the `runs-on` from the other jobs in this file
       os_matrix: "[\"ubuntu-24.04\", \"ubuntu-24.04-arm\", \"macos-15-intel\",
         \"macos-15\"]"
+      # The test suites run against the mock console, which a release artifact can't be pointed at.
+      build_matrix_build_args: "[\"--features dev-subscription,owned-runtime\"]"
       build_profile: "release"
     secrets: inherit
 
@@ -42,7 +44,7 @@ jobs:
           --language kotlin --out-dir kotlin --no-format
         working-directory: kotlin/src/main
       - name: Run Kotlin tests
-        run: ./gradlew test
+        run: cargo run -p mock-console -- ./gradlew test
         working-directory: kotlin
 
   java-test:
@@ -70,7 +72,7 @@ jobs:
           --out-dir java
         working-directory: java/src/main
       - name: Run Java tests
-        run: ./gradlew test
+        run: cargo run -p mock-console -- ./gradlew test
         working-directory: java
 
   python-test:
@@ -102,7 +104,7 @@ jobs:
         # The arm machines have a permissions error if we don't use sudo
         run: sudo pipx install hatch
       - name: Run Python tests
-        run: hatch test --all -- -s
+        run: cargo run -p mock-console -- hatch test --all -- -s
         working-directory: python/ironcore-alloy
       - name: Upload generated Python bindings
         if: matrix.runs-on == 'ubuntu-24.04'
@@ -127,6 +129,9 @@ jobs:
         with:
           name: python-bindings
           path: python/ironcore-alloy/ironcore_alloy/
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-provider: github
       - name: Run standalone Python examples
         # Resolves `import ironcore_alloy` to the package the artifacts above were unpacked into.
         env:
@@ -140,9 +145,12 @@ jobs:
             echo "No Python examples found" >&2
             exit 1
           fi
+          # The mock console leases to any access key.
+          export ICL_ACCESS_KEY=ak_examples
+          export ICL_SECRET_KEY="sk_$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=')"
           for example in "${examples[@]}"; do
             echo "::group::$example"
-            python3 "$example"
+            cargo run -q -p mock-console -- python3 "$example"
             echo "::endgroup::"
           done
 

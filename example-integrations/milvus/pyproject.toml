@@ -3,9 +3,9 @@
 [project]
 name = "milvus-example"
 authors = [{ name = "IronCore Labs", email = "info@ironcorelabs.com" }]
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = [
-  "ironcore-alloy>=0.13.1,<0.14",
+  "ironcore-alloy>=0.17.0,<0.18",
   "sentence_transformers==2.3.1",
   "pymilvus==2.5.17",
 ]

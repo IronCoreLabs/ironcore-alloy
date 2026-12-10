@@ -40,19 +40,42 @@ Across all languages:
 
 - glibc 2.29+
 
+## Subscription
+
+`Standalone` runs under an IronCore subscription. Construct it with a `SubscriptionConfiguration` holding your access key, your secret key and a writable cache directory. AGPL and evaluation use needs keys as well: they come from an AGPL account, which IronCore creates on request, so [email us](mailto:info@ironcorelabs.com) for one. `SaasShield` takes no subscription configuration.
+
+Constructing `Standalone` never waits on the network. In the background the SDK checks in with the IronCore subscription console at `https://subscription.ironcorelabs.com`, once when it starts and then hourly, and reports usage there. The cache directory holds the encrypted lease from the last check-in and any usage not yet reported. Several processes can share one directory.
+
+Close the `Standalone` before the process exits so that usage it has not reported yet is sent:
+
+| Language | Report and stop | Report and keep running |
+| --- | --- | --- |
+| Python | `sdk.close()`, a `with` block, or `atexit.register(sdk.close)` | `await sdk.flush_usage()` |
+| Kotlin | `sdk.close()`, `use { }`, or a JVM shutdown hook. `sdk.shutdown()` does the same and throws if the usage could not be delivered | `sdk.flushUsage()` |
+| Java | `sdk.close()`, try-with-resources, or a JVM shutdown hook. `sdk.shutdown()` does the same and throws if the usage could not be delivered | `sdk.flushUsage()` |
+| Rust | `standalone.close()` outside a Tokio runtime, or dropping the `Standalone` there | `standalone.flush_usage().await` |
+
+- Usage that could not be delivered stays in the cache directory and is sent by the next `Standalone` that uses it.
+- A vector operation after closing starts the background check-in again.
+- A forked child, such as a gunicorn worker under `--preload`, starts its own check-in on its first vector operation and reports only its own usage. Closing in a child that ran no vector operation returns at once.
+- Rust: the background work runs on the Tokio runtime `Standalone::new` is called in, and stops when that runtime is dropped. `close()` blocks, so inside a runtime it returns an error and `flush_usage()` is the call to make. To construct `Standalone` outside a Tokio runtime, enable the `owned-runtime` cargo feature, which gives the subscription client a thread of its own. The Python, Kotlin and Java libraries are built with it.
+
 ## Building Locally
 
-- `cargo t --release` will build Kotlin and Python bindings as well as run Rust and foreign code integration tests. It'll leave the binding project's directories in a state that they could be released from. This requires Python and Kotlin infrastructure to be installed.
-- `cargo t` will do almost the same faster but will leave the binding project's directories in an inefficient form not to be released.
+- `cargo t --release` will build Kotlin and Python bindings as well as run Rust and foreign code integration tests. This requires Python and Kotlin infrastructure to be installed.
+- `cargo t` will do almost the same faster with an unoptimized library.
+- Both leave a `dev-subscription` build of the library in the binding project's directories, which must not be released. Release builds come from `cargo b --release --features owned-runtime`.
 - `cargo t --lib` will build and run only the Rust tests, not integration tests. This doesn't require any Python or Kotlin infrastructure to be installed. This is used in Rust CI.
 
 This project defaults to compiling with the `metadata` feature on for now, but `--no-default-features` will turn it off and the resulting foreign library will not have the metadata ops in it. `--no-default-features` could be used by a Rust SDK consumer if they don't want `metadata` functionality.
 
 After either of the non-`--lib` `cargo` commands have been run, the Kotlin and Python project directories will be in a state that you can play around with them as though they were native libraries of that language.
 
-- `cd kotlin; ./gradlew test` will manually run only the Kotlin tests.
-- `cd java; ./gradlew test` will manually run only the Java tests.
-- `cd python/ironcore-alloy; hatch test --all` will manually run only the Python tests.
+The tests, benchmarks and examples run against `mock-console`, a stand-in for the IronCore subscription console in this repository. The `dev-subscription` cargo feature makes the SDK take the console's URL and lease signing keys from `SUBSCRIPTION_CONSOLE_URL` and `SUBSCRIPTION_PUBLIC_KEY`, and `cargo run -p mock-console -- <command>` runs a command with both set. `cargo t` turns the feature on and starts the mock console itself. Release artifacts are built without the feature.
+
+- `cd kotlin; cargo run -p mock-console -- ./gradlew test` will manually run only the Kotlin tests.
+- `cd java; cargo run -p mock-console -- ./gradlew test` will manually run only the Java tests.
+- `cd python/ironcore-alloy; cargo run -p mock-console -- hatch test --all` will manually run only the Python tests.
 - See `python/ironcore-alloy/README.md` for more information about manually releasing that package and other available `hatch` commands.
 
 ## Integration Tests

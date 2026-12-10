@@ -7,9 +7,7 @@ your own secrets. In SaaS Shield mode, the TSP will derive secrets for you.
 
 # Standalone client
 
-Standalone mode is designed to support fully offline programs and therefore does not require any additional setup.
-In a production environment, you would have to manage secrets for your tenants, but this example provides dummy
-secrets for convenience.
+Standalone mode needs no server of your own, but it does need an IronCore subscription. The examples read its keys from `ICL_ACCESS_KEY` and `ICL_SECRET_KEY`; see [Subscription](../README.md#subscription). In a production environment, you would have to manage secrets for your tenants, but this example provides dummy secrets for convenience.
 
 # SaaS Shield client
 

@@ -9,10 +9,11 @@ use saas_shield::standard::SaasShieldStandardClient;
 use saas_shield::standard_attached::SaasShieldStandardAttachedClient;
 use saas_shield::vector::SaasShieldVectorClient;
 use serde::{Deserialize, Serialize};
-use standalone::config::StandaloneConfiguration;
+use standalone::config::{StandaloneConfiguration, SubscriptionConfiguration};
 use standalone::deterministic::StandaloneDeterministicClient;
 use standalone::standard::StandaloneStandardClient;
 use standalone::standard_attached::StandaloneStandardAttachedClient;
+use standalone::subscription::{Console, Subscription};
 use standalone::vector::StandaloneVectorClient;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -205,17 +206,38 @@ pub struct Standalone {
     standard_attached: Arc<StandaloneStandardAttachedClient>,
     deterministic: Arc<StandaloneDeterministicClient>,
     vector: Arc<StandaloneVectorClient>,
+    subscription: Arc<Subscription>,
 }
 #[uniffi::export]
 impl Standalone {
+    /// Loads the lease cached in the subscription's cache directory and starts checking in with the
+    /// IronCore subscription console in the background. Does not wait on the network.
+    ///
+    /// The background work runs on the Tokio runtime this is called in and stops when that runtime
+    /// is dropped. Outside a Tokio runtime it runs on a thread of its own, which needs the
+    /// `owned-runtime` cargo feature. The Python, Kotlin and Java libraries are built with it.
     #[uniffi::constructor]
-    pub fn new(config: &StandaloneConfiguration) -> Arc<Self> {
-        Arc::new(Self {
-            standard: Arc::new(StandaloneStandardClient::new(config.clone())),
-            standard_attached: Arc::new(StandaloneStandardAttachedClient::new(config.clone())),
-            deterministic: Arc::new(StandaloneDeterministicClient::new(config.clone())),
-            vector: Arc::new(StandaloneVectorClient::new(config.clone())),
-        })
+    pub fn new(
+        config: &StandaloneConfiguration,
+        subscription: &SubscriptionConfiguration,
+    ) -> Result<Arc<Self>, AlloyError> {
+        Self::with_console(config, subscription, Console::resolve()?)
+    }
+    /// Reports usage not yet reported to the subscription console and stops checking in. Blocks the
+    /// calling thread until both are done.
+    ///
+    /// Usage that could not be delivered stays in the cache directory for the next run, and this
+    /// returns the error. Inside a Tokio runtime it returns an error at once and does nothing: await
+    /// `flush_usage()` there. A vector operation after this starts checking in again.
+    ///
+    /// Dropping the `Standalone` does the same and discards any error. Java and Kotlin name this
+    /// `shutdown()`, and their `close()` drops the `Standalone`.
+    pub fn close(&self) -> Result<(), AlloyError> {
+        self.subscription.close()
+    }
+    /// Reports usage not yet reported to the subscription console and keeps checking in.
+    pub async fn flush_usage(&self) -> Result<(), AlloyError> {
+        self.subscription.flush_usage().await
     }
     pub fn standard(&self) -> Arc<StandaloneStandardClient> {
         self.standard.clone()
@@ -228,6 +250,30 @@ impl Standalone {
     }
     pub fn vector(&self) -> Arc<StandaloneVectorClient> {
         self.vector.clone()
+    }
+}
+impl Standalone {
+    pub(crate) fn with_console(
+        config: &StandaloneConfiguration,
+        subscription: &SubscriptionConfiguration,
+        console: Console,
+    ) -> Result<Arc<Self>, AlloyError> {
+        let subscription = Arc::new(Subscription::start(subscription, console)?);
+        Ok(Arc::new(Self {
+            standard: Arc::new(StandaloneStandardClient::new(config.clone())),
+            standard_attached: Arc::new(StandaloneStandardAttachedClient::new(config.clone())),
+            deterministic: Arc::new(StandaloneDeterministicClient::new(config.clone())),
+            vector: Arc::new(StandaloneVectorClient::new(
+                config.clone(),
+                subscription.clone(),
+            )),
+            subscription,
+        }))
+    }
+}
+impl Drop for Standalone {
+    fn drop(&mut self) {
+        let _ = self.subscription.close();
     }
 }
 #[derive(uniffi::Object)]

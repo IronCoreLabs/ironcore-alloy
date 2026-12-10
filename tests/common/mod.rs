@@ -47,7 +47,13 @@ fn create_client(legacy_tsc_write_format: bool) -> Arc<SaasShield> {
 /// `current_exe()`: as of Cargo 1.100 a test binary lives in
 /// `target/<profile>/build/<pkg>/<hash>/out/`, which is nowhere near the cdylib.
 pub(crate) fn build_dynamic_library() -> Result<Vec<PathBuf>, Box<dyn Error>> {
-    let mut args = vec!["build", "--lib", "--message-format=json-render-diagnostics"];
+    let mut args = vec![
+        "build",
+        "--lib",
+        "--features",
+        "dev-subscription,owned-runtime",
+        "--message-format=json-render-diagnostics",
+    ];
     if !cfg!(debug_assertions) {
         args.push("--release");
     }
