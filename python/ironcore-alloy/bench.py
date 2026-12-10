@@ -84,9 +84,10 @@ async def standard_streaming_edoc(
     metadata: ironcore_alloy.AlloyMetadata,
 ):
     encryptor = await sdk.standard().create_streaming_encryptor(metadata)
+    header = encryptor.header()
     body = bytearray(plaintext)
     encryptor.encrypt_chunk(body)
-    return encryptor.edek(), encryptor.header() + body + encryptor.finish()
+    return encryptor.edek(), header + body + encryptor.finish()
 
 
 async def standard_streaming_encrypt(
@@ -95,6 +96,7 @@ async def standard_streaming_encrypt(
     metadata: ironcore_alloy.AlloyMetadata,
 ):
     encryptor = await sdk.standard().create_streaming_encryptor(metadata)
+    encryptor.header()
     source = memoryview(plaintext)
     chunk = bytearray(CHUNK_LEN)
     for offset in range(0, len(plaintext), CHUNK_LEN):

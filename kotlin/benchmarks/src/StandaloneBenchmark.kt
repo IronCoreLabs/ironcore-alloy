@@ -73,11 +73,12 @@ class StandaloneBenchmark {
         Random().nextBytes(streamedPlaintext)
         runBlocking {
             val encryptor = standaloneSdk.standard().createStreamingEncryptor(metadata)
+            val header = encryptor.header()
             val body = ByteBuffer.allocateDirect(STREAMED_LEN).put(streamedPlaintext).flip()
             encryptor.encryptChunk(body)
             val ciphertext = ByteArray(STREAMED_LEN)
             body.get(ciphertext)
-            streamedEdoc = encryptor.header() + ciphertext + encryptor.finish()
+            streamedEdoc = header + ciphertext + encryptor.finish()
             streamedEdek = encryptor.edek()
         }
     }
@@ -119,6 +120,7 @@ class StandaloneBenchmark {
     @Benchmark
     fun standaloneStreamingEncrypt1Mb(): ByteArray = runBlocking {
         val encryptor = standaloneSdk.standard().createStreamingEncryptor(metadata)
+        encryptor.header()
         for (offset in 0 until STREAMED_LEN step CHUNK_LEN) {
             chunk.clear().put(streamedPlaintext, offset, CHUNK_LEN).flip()
             encryptor.encryptChunk(chunk)

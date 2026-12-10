@@ -9,7 +9,7 @@
 
 - Rust: the minimum supported Rust version is now 1.95.0, the minimum uniffi 0.33 supports.
 - Streaming encryption, and streaming standard decryption, now work in place on the caller's buffer:
-  - `encrypt_chunk(chunk)` on `StreamingStandardEncryptor` and `StreamingStandardAttachedEncryptor` encrypts `chunk` in place and returns nothing. Write the new `header()` before the first chunk. `finish()` returns only the authentication tag.
+  - `encrypt_chunk(chunk)` on `StreamingStandardEncryptor` and `StreamingStandardAttachedEncryptor` encrypts `chunk` in place and returns nothing. Write the new `header()` before the first chunk; `encrypt_chunk` and `finish()` return `InvalidInput` until `header()` has been called. `finish()` returns only the authentication tag.
   - `StreamingStandardDecryptor.decrypt_chunk(chunk)` decrypts `chunk` in place and returns the length of the plaintext now at its front. The bytes after it are not plaintext.
   - Java and Kotlin pass a direct `java.nio.ByteBuffer`, and the chunk is the bytes between its position and limit, which the call doesn't move. A heap buffer throws `IllegalArgumentException`, as does a read-only one in Java. Python passes a `bytearray`, not a `memoryview`, and the call leaves the `bytearray` unresizable until the next garbage collection.
   - `StreamingStandardAttachedDecryptor.decrypt_chunk` still takes and returns bytes: it is async, and uniffi lends a buffer only to a synchronous call.

@@ -1012,9 +1012,10 @@ mod test {
         let encryptor =
             StreamingStandardEncryptor::new_with_header_prefix(dek, edek, iv, header_prefix);
         let plaintext = vec![42u8; 500];
+        let header = encryptor.header();
         let mut body = plaintext.clone();
         encryptor.encrypt_chunk(&mut body).unwrap();
-        let edoc = [encryptor.header(), body, encryptor.finish().unwrap()].concat();
+        let edoc = [header, body, encryptor.finish().unwrap()].concat();
         assert!(edoc.starts_with(&v3::VERSION_AND_MAGIC));
 
         // The one-shot V3 path verifies the signature as well as the body.
@@ -1046,9 +1047,10 @@ mod test {
         let edek = EdekWithKeyIdHeader(EncryptedBytes(vec![1, 2, 3]));
         let encryptor =
             StreamingStandardEncryptor::new_with_header_prefix(dek, edek, iv, header_prefix);
+        let header = encryptor.header();
         let mut body = vec![1u8; 200];
         encryptor.encrypt_chunk(&mut body).unwrap();
-        let mut edoc = [encryptor.header(), body, encryptor.finish().unwrap()].concat();
+        let mut edoc = [header, body, encryptor.finish().unwrap()].concat();
         // Flip a byte in the body (after the V3 header + IV).
         let body_index = edoc.len() - 20;
         edoc[body_index] ^= 0xff;

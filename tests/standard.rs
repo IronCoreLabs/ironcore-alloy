@@ -437,11 +437,12 @@ mod tests {
             .standard()
             .create_streaming_encryptor(&metadata)
             .await?;
+        let header = encryptor.header();
         let mut first = plaintext[..2000].to_vec();
         encryptor.encrypt_chunk(&mut first)?;
         let mut second = plaintext[2000..].to_vec();
         encryptor.encrypt_chunk(&mut second)?;
-        let edoc = [encryptor.header(), first, second, encryptor.finish()?].concat();
+        let edoc = [header, first, second, encryptor.finish()?].concat();
         let document = EncryptedDocument {
             edek: encryptor.edek(),
             document: [(FieldId("field".to_string()), EncryptedBytes(edoc))].into(),
@@ -496,9 +497,10 @@ mod tests {
             .standard()
             .create_streaming_encryptor(&metadata)
             .await?;
+        let header = encryptor.header();
         let mut body = plaintext.clone();
         encryptor.encrypt_chunk(&mut body)?;
-        let edoc = [encryptor.header(), body, encryptor.finish()?].concat();
+        let edoc = [header, body, encryptor.finish()?].concat();
         let decryptor = get_client()
             .standard()
             .create_streaming_decryptor(encryptor.edek(), &metadata)
@@ -521,9 +523,10 @@ mod tests {
             .standard()
             .create_streaming_encryptor(&metadata)
             .await?;
+        let header = encryptor.header();
         let mut body = vec![1u8; 500];
         encryptor.encrypt_chunk(&mut body)?;
-        let mut edoc = [encryptor.header(), body, encryptor.finish()?].concat();
+        let mut edoc = [header, body, encryptor.finish()?].concat();
         edoc[20] ^= 0xff; // corrupt a ciphertext byte after the 0IRON + IV prefix
         let decryptor = get_client()
             .standard()

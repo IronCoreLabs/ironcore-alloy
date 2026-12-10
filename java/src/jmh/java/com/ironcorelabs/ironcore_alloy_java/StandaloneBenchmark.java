@@ -68,12 +68,12 @@ public class StandaloneBenchmark {
 
         ThreadLocalRandom.current().nextBytes(streamedPlaintext);
         StreamingStandardEncryptor encryptor = standaloneSdk.standard().createStreamingEncryptor(metadata).get();
+        ByteArrayOutputStream edoc = new ByteArrayOutputStream();
+        edoc.writeBytes(encryptor.header());
         ByteBuffer body = ByteBuffer.allocateDirect(STREAMED_LEN).put(streamedPlaintext).flip();
         encryptor.encryptChunk(body);
         byte[] ciphertext = new byte[STREAMED_LEN];
         body.get(ciphertext);
-        ByteArrayOutputStream edoc = new ByteArrayOutputStream();
-        edoc.writeBytes(encryptor.header());
         edoc.writeBytes(ciphertext);
         edoc.writeBytes(encryptor.finish());
         streamedEdoc = edoc.toByteArray();
@@ -119,6 +119,7 @@ public class StandaloneBenchmark {
     @Benchmark
     public byte[] standaloneStreamingEncrypt1Mb() throws Exception {
         StreamingStandardEncryptor encryptor = standaloneSdk.standard().createStreamingEncryptor(metadata).get();
+        encryptor.header();
         for (int offset = 0; offset < STREAMED_LEN; offset += CHUNK_LEN) {
             chunk.clear().put(streamedPlaintext, offset, CHUNK_LEN).flip();
             encryptor.encryptChunk(chunk);

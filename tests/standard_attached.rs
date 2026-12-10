@@ -234,11 +234,12 @@ mod tests {
             .standard_attached()
             .create_streaming_attached_encryptor(&metadata)
             .await?;
+        let header = encryptor.header();
         let mut first = plaintext[..1500].to_vec();
         encryptor.encrypt_chunk(&mut first)?;
         let mut second = plaintext[1500..].to_vec();
         encryptor.encrypt_chunk(&mut second)?;
-        let blob = [encryptor.header(), first, second, encryptor.finish()?].concat();
+        let blob = [header, first, second, encryptor.finish()?].concat();
         let decrypted = get_client()
             .standard_attached()
             .decrypt(EncryptedAttachedDocument(blob.into()), &metadata)
@@ -280,9 +281,10 @@ mod tests {
             .standard_attached()
             .create_streaming_attached_encryptor(&metadata)
             .await?;
+        let header = encryptor.header();
         let mut body = plaintext.clone();
         encryptor.encrypt_chunk(&mut body)?;
-        let blob = [encryptor.header(), body, encryptor.finish()?].concat();
+        let blob = [header, body, encryptor.finish()?].concat();
         let decryptor = get_client()
             .standard_attached()
             .create_streaming_attached_decryptor(&metadata)

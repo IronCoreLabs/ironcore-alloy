@@ -229,14 +229,14 @@ public class IroncoreAlloyTest {
         AlloyMetadata metadata = AlloyMetadata.newSimple(new TenantId("tenant"));
 
         StreamingStandardEncryptor encryptor = sdk.standard().createStreamingEncryptor(metadata).get();
+        ByteArrayOutputStream edocStream = new ByteArrayOutputStream();
+        edocStream.writeBytes(encryptor.header());
         // Two chunks of one buffer, each addressed by the buffer's position and limit.
         ByteBuffer body = ByteBuffer.allocateDirect(plaintext.length).put(plaintext);
         encryptor.encryptChunk(body.position(0).limit(1000));
         encryptor.encryptChunk(body.limit(plaintext.length).position(1000));
         byte[] ciphertext = new byte[plaintext.length];
         body.position(0).get(ciphertext);
-        ByteArrayOutputStream edocStream = new ByteArrayOutputStream();
-        edocStream.writeBytes(encryptor.header());
         edocStream.writeBytes(ciphertext);
         edocStream.writeBytes(encryptor.finish());
         byte[] edoc = edocStream.toByteArray();
@@ -308,13 +308,13 @@ public class IroncoreAlloyTest {
         AlloyMetadata metadata = AlloyMetadata.newSimple(new TenantId("tenant"));
 
         StreamingStandardAttachedEncryptor encryptor = sdk.standardAttached().createStreamingAttachedEncryptor(metadata).get();
+        ByteArrayOutputStream blobStream = new ByteArrayOutputStream();
+        blobStream.writeBytes(encryptor.header());
         ByteBuffer body = ByteBuffer.allocateDirect(plaintext.length).put(plaintext);
         encryptor.encryptChunk(body.position(0).limit(1000));
         encryptor.encryptChunk(body.limit(plaintext.length).position(1000));
         byte[] ciphertext = new byte[plaintext.length];
         body.position(0).get(ciphertext);
-        ByteArrayOutputStream blobStream = new ByteArrayOutputStream();
-        blobStream.writeBytes(encryptor.header());
         blobStream.writeBytes(ciphertext);
         blobStream.writeBytes(encryptor.finish());
         byte[] blob = blobStream.toByteArray();

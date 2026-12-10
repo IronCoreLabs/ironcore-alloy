@@ -320,9 +320,10 @@ mod tests {
             .standard()
             .create_streaming_encryptor(&get_metadata())
             .await?;
+        let header = encryptor.header();
         let mut body = vec![1, 2, 3];
         encryptor.encrypt_chunk(&mut body)?;
-        let edoc = [encryptor.header(), body, encryptor.finish()?].concat();
+        let edoc = [header, body, encryptor.finish()?].concat();
         format.assert(&encryptor.edek());
         let expected_magic: &[u8] = match format {
             EdekFormat::V3 => &[3, 73, 82, 79, 78],

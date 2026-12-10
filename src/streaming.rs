@@ -299,16 +299,26 @@ fn finalized_error() -> AlloyError {
 struct StreamEncryptState {
     /// `None` once `finalize` has been called.
     gcm: Option<GcmStreamEncryptor>,
+    header: Vec<u8>,
+    header_taken: bool,
 }
 
 impl StreamEncryptState {
-    fn new(dek: &EncryptionKey, iv: [u8; IV_LEN]) -> Self {
+    fn new(dek: &EncryptionKey, iv: [u8; IV_LEN], header: Vec<u8>) -> Self {
         Self {
             gcm: Some(GcmStreamEncryptor::new(&dek.0, iv)),
+            header,
+            header_taken: false,
         }
     }
 
+    fn take_header(&mut self) -> Vec<u8> {
+        self.header_taken = true;
+        self.header.clone()
+    }
+
     fn encrypt_chunk(&mut self, chunk: &mut [u8]) -> Result<(), AlloyError> {
+        self.require_header()?;
         self.gcm
             .as_mut()
             .ok_or_else(finalized_error)?
@@ -317,8 +327,21 @@ impl StreamEncryptState {
     }
 
     fn finalize(&mut self) -> Result<Vec<u8>, AlloyError> {
+        self.require_header()?;
         let gcm = self.gcm.take().ok_or_else(finalized_error)?;
         Ok(gcm.finalize().to_vec())
+    }
+
+    fn require_header(&self) -> Result<(), AlloyError> {
+        if self.header_taken {
+            Ok(())
+        } else {
+            Err(AlloyError::InvalidInput {
+                msg: "Call `header` and write its bytes before encrypting: the stream can't be \
+                      decrypted without them."
+                    .to_string(),
+            })
+        }
     }
 }
 
@@ -492,7 +515,6 @@ fn parse_attached_prefix(
 #[derive(uniffi::Object)]
 pub struct StreamingStandardEncryptor {
     state: Mutex<StreamEncryptState>,
-    header: Vec<u8>,
     edek: EdekWithKeyIdHeader,
 }
 
@@ -518,8 +540,7 @@ impl StreamingStandardEncryptor {
         let mut header = header_prefix;
         header.extend_from_slice(&iv);
         Arc::new(Self {
-            state: Mutex::new(StreamEncryptState::new(&dek, iv)),
-            header,
+            state: Mutex::new(StreamEncryptState::new(&dek, iv, header)),
             edek,
         })
     }
@@ -534,9 +555,10 @@ impl StreamingStandardEncryptor {
     }
 
     /// The bytes that start the streamed edoc, ahead of the first encrypted chunk: the `0IRON`
-    /// header and the IV, or the legacy V3 header and the IV.
+    /// header and the IV, or the legacy V3 header and the IV. `encrypt_chunk` and `finish` fail
+    /// until this has been called.
     pub fn header(&self) -> Vec<u8> {
-        self.header.clone()
+        take_lock(&self.state).take_header()
     }
 
     /// Encrypt the next chunk of plaintext in place.
@@ -610,7 +632,6 @@ impl StreamingStandardDecryptor {
 #[derive(uniffi::Object)]
 pub struct StreamingStandardAttachedEncryptor {
     state: Mutex<StreamEncryptState>,
-    header: Vec<u8>,
 }
 
 impl StreamingStandardAttachedEncryptor {
@@ -624,8 +645,7 @@ impl StreamingStandardAttachedEncryptor {
         let mut header = attached_prefix_from_edek(&edek)?;
         header.extend_from_slice(&iv);
         Ok(Arc::new(Self {
-            state: Mutex::new(StreamEncryptState::new(&dek, iv)),
-            header,
+            state: Mutex::new(StreamEncryptState::new(&dek, iv, header)),
         }))
     }
 }
@@ -633,9 +653,9 @@ impl StreamingStandardAttachedEncryptor {
 #[uniffi::export]
 impl StreamingStandardAttachedEncryptor {
     /// The bytes that start the attached document, ahead of the first encrypted chunk: the key id
-    /// header, the EDEK, and the IV.
+    /// header, the EDEK, and the IV. `encrypt_chunk` and `finish` fail until this has been called.
     pub fn header(&self) -> Vec<u8> {
-        self.header.clone()
+        take_lock(&self.state).take_header()
     }
 
     /// Encrypt the next chunk of plaintext in place.
@@ -911,6 +931,62 @@ mod test {
         let mut dec = GcmStreamDecryptor::new(&KEY, IV);
         let _ = dec.decrypt_vec(ct_and_tag);
         assert!(dec.finalize().is_err());
+    }
+
+    fn decrypt_whole(mut edoc: Vec<u8>) -> Result<Vec<u8>, AlloyError> {
+        let decryptor = StreamingStandardDecryptor::new(EncryptionKey(KEY));
+        let plaintext_len = decryptor.decrypt_chunk(&mut edoc)? as usize;
+        decryptor.finish()?;
+        edoc.truncate(plaintext_len);
+        Ok(edoc)
+    }
+
+    fn standard_encryptor() -> Arc<StreamingStandardEncryptor> {
+        StreamingStandardEncryptor::new(
+            EncryptionKey(KEY),
+            EdekWithKeyIdHeader(crate::EncryptedBytes(vec![])),
+            IV,
+        )
+    }
+
+    #[test]
+    fn encrypt_chunk_before_header_fails_without_touching_the_chunk_or_stream() {
+        let encryptor = standard_encryptor();
+        let mut chunk = b"plaintext".to_vec();
+        assert!(matches!(
+            encryptor.encrypt_chunk(&mut chunk),
+            Err(AlloyError::InvalidInput { .. })
+        ));
+        assert_eq!(chunk, b"plaintext");
+        let header = encryptor.header();
+        encryptor.encrypt_chunk(&mut chunk).unwrap();
+        let edoc = [header, chunk, encryptor.finish().unwrap()].concat();
+        assert_eq!(decrypt_whole(edoc).unwrap(), b"plaintext");
+    }
+
+    #[test]
+    fn finish_before_header_fails_for_an_empty_stream() {
+        let encryptor = standard_encryptor();
+        assert!(matches!(
+            encryptor.finish(),
+            Err(AlloyError::InvalidInput { .. })
+        ));
+        let edoc = [encryptor.header(), encryptor.finish().unwrap()].concat();
+        assert_eq!(decrypt_whole(edoc).unwrap(), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn attached_encrypt_chunk_before_header_fails() {
+        let encryptor = StreamingStandardAttachedEncryptor::new(
+            EncryptionKey(KEY),
+            EdekWithKeyIdHeader(crate::EncryptedBytes(vec![0u8; KEY_ID_HEADER_LEN + 2])),
+            IV,
+        )
+        .unwrap();
+        assert!(matches!(
+            encryptor.encrypt_chunk(&mut [1, 2, 3]),
+            Err(AlloyError::InvalidInput { .. })
+        ));
     }
 
     proptest! {

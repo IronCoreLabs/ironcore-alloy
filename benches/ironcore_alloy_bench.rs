@@ -175,9 +175,10 @@ fn benches(c: &mut Criterion) {
             .create_streaming_encryptor(&metadata)
             .await
             .unwrap();
+        let header = encryptor.header();
         let mut body = streamed_plaintext.clone();
         encryptor.encrypt_chunk(&mut body).unwrap();
-        let edoc = [encryptor.header(), body, encryptor.finish().unwrap()].concat();
+        let edoc = [header, body, encryptor.finish().unwrap()].concat();
         (encryptor.edek(), edoc)
     });
     c.bench_function("Standalone - streaming encrypt 1MB", |b| {
@@ -187,13 +188,14 @@ fn benches(c: &mut Criterion) {
                 .create_streaming_encryptor(&metadata)
                 .await
                 .unwrap();
+            let header = encryptor.header();
             let mut chunk = vec![0u8; DEFAULT_CHUNK_SIZE];
             for plaintext in streamed_plaintext.chunks(DEFAULT_CHUNK_SIZE) {
                 let chunk = &mut chunk[..plaintext.len()];
                 chunk.copy_from_slice(plaintext);
                 encryptor.encrypt_chunk(chunk).unwrap();
             }
-            encryptor.finish().unwrap()
+            (header, encryptor.finish().unwrap())
         })
     });
     c.bench_function("Standalone - streaming decrypt 1MB", |b| {

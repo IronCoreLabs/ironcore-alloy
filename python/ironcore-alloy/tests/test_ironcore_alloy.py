@@ -282,11 +282,12 @@ class TestIroncoreAlloy:
         metadata = AlloyMetadata.new_simple("tenant")
         plaintext = bytes(i % 256 for i in range(2048))
         encryptor = await standalone_sdk.standard().create_streaming_encryptor(metadata)
+        header = encryptor.header()
         first = bytearray(plaintext[:1000])
         encryptor.encrypt_chunk(first)
         second = bytearray(plaintext[1000:])
         encryptor.encrypt_chunk(second)
-        edoc = encryptor.header() + first + second + encryptor.finish()
+        edoc = header + first + second + encryptor.finish()
         edek = encryptor.edek()
         # The streamed edoc is a normal document that one-shot decrypt reads.
         one_shot = await standalone_sdk.standard().decrypt(
@@ -355,11 +356,12 @@ class TestIroncoreAlloy:
         encryptor = await standalone_sdk.standard_attached().create_streaming_attached_encryptor(
             metadata
         )
+        header = encryptor.header()
         first = bytearray(plaintext[:1000])
         encryptor.encrypt_chunk(first)
         second = bytearray(plaintext[1000:])
         encryptor.encrypt_chunk(second)
-        blob = encryptor.header() + first + second + encryptor.finish()
+        blob = header + first + second + encryptor.finish()
         # one-shot attached decrypt reads the streamed blob.
         one_shot = await standalone_sdk.standard_attached().decrypt(blob, metadata)
         assert one_shot == plaintext
