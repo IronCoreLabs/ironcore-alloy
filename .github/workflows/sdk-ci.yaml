@@ -1,10 +1,9 @@
 name: Python/Kotlin/Java CI
 on:
-  # Runs on main to save the Gradle caches pull requests restore: a pull request can only restore
-  # caches saved for its own branch or for main.
-  push:
-    branches:
-      - main
+  # Saves the Gradle caches pull requests restore, which they can only take from their own branch
+  # or main. Twice a week keeps main's entries inside GitHub's 7-day expiry.
+  schedule:
+    - cron: 0 14 * * 1,4
   pull_request:
   workflow_dispatch:
 
