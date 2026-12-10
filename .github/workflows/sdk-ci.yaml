@@ -1,5 +1,10 @@
 name: Python/Kotlin/Java CI
 on:
+  # Runs on main to save the Gradle caches pull requests restore: a pull request can only restore
+  # caches saved for its own branch or for main.
+  push:
+    branches:
+      - main
   pull_request:
   workflow_dispatch:
 
@@ -30,6 +35,10 @@ jobs:
         with:
           distribution: "temurin"
           java-version: "25"
+          cache: gradle
+          cache-dependency-path: |
+            kotlin/*.gradle.kts
+            kotlin/gradle/wrapper/gradle-wrapper.properties
       - uses: actions/download-artifact@v8
         with:
           name: ${{ join(matrix.runs-on) }}-
@@ -42,7 +51,7 @@ jobs:
           --language kotlin --out-dir kotlin --no-format
         working-directory: kotlin/src/main
       - name: Run Kotlin tests
-        run: ./gradlew test
+        run: ../.github/scripts/gradlew-with-retry.sh test
         working-directory: kotlin
 
   java-test:
@@ -58,6 +67,10 @@ jobs:
         with:
           distribution: "temurin"
           java-version: "25"
+          cache: gradle
+          cache-dependency-path: |
+            java/*.gradle.kts
+            java/gradle/wrapper/gradle-wrapper.properties
       - uses: actions/download-artifact@v8
         with:
           name: ${{ join(matrix.runs-on) }}-
@@ -70,7 +83,7 @@ jobs:
           --out-dir java
         working-directory: java/src/main
       - name: Run Java tests
-        run: ./gradlew test
+        run: ../.github/scripts/gradlew-with-retry.sh test
         working-directory: java
 
   python-test:
