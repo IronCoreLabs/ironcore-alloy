@@ -176,10 +176,10 @@ pub trait StandardDocumentOps: Send + Sync + AlloyClient {
         metadata: &AlloyMetadata,
     ) -> Result<StandardEncryptBatchResult, AlloyError>;
     /// Create a streaming encryptor for a single large value. A DEK is generated/acquired and a fresh
-    /// EDEK is produced, both available immediately from the returned object. Drive the returned
-    /// object with repeated `encrypt_chunk` calls followed by a single `finish`; the concatenated
-    /// output is a standard edoc that decrypts with either streaming or one-shot decrypt. The
-    /// EDEK must be stored separately (see `StreamingStandardEncryptor.edek`).
+    /// EDEK is produced, both available immediately from the returned object. Write the returned
+    /// object's `header`, each chunk after `encrypt_chunk` has encrypted it in place, and the tag
+    /// from a single `finish`; together they are a standard edoc that decrypts with either streaming
+    /// or one-shot decrypt. The EDEK must be stored separately (see `StreamingStandardEncryptor.edek`).
     ///
     /// The written format follows `legacy_tsc_write_format` exactly as one-shot `encrypt` does.
     async fn create_streaming_encryptor(
@@ -189,8 +189,8 @@ pub trait StandardDocumentOps: Send + Sync + AlloyClient {
     /// Create a streaming decryptor for a value encrypted with `create_streaming_encryptor` (or the
     /// one-shot `encrypt`, since the formats are identical). Both the current V5 format and the
     /// legacy V3 (TSC) format are read. The DEK is unwrapped from the provided EDEK at construction.
-    /// Feed the streamed edoc with repeated `decrypt_chunk` calls and call `finish` once at the end
-    /// to verify authentication.
+    /// Decrypt the streamed edoc in place with repeated `decrypt_chunk` calls and call `finish` once
+    /// at the end to verify authentication.
     ///
     /// WARNING: `decrypt_chunk` releases plaintext before the authentication tag is verified. See
     /// `StreamingStandardDecryptor` for the rollback-on-failure contract you must follow.

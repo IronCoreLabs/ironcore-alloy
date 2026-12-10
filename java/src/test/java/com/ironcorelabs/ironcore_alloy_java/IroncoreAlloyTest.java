@@ -8,6 +8,7 @@ import java.util.*;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.CompletableFuture;
 import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
 
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -229,8 +230,14 @@ public class IroncoreAlloyTest {
 
         StreamingStandardEncryptor encryptor = sdk.standard().createStreamingEncryptor(metadata).get();
         ByteArrayOutputStream edocStream = new ByteArrayOutputStream();
-        edocStream.writeBytes(encryptor.encryptChunk(Arrays.copyOfRange(plaintext, 0, 1000)));
-        edocStream.writeBytes(encryptor.encryptChunk(Arrays.copyOfRange(plaintext, 1000, plaintext.length)));
+        edocStream.writeBytes(encryptor.header());
+        // Two chunks of one buffer, each addressed by the buffer's position and limit.
+        ByteBuffer body = ByteBuffer.allocateDirect(plaintext.length).put(plaintext);
+        encryptor.encryptChunk(body.position(0).limit(1000));
+        encryptor.encryptChunk(body.limit(plaintext.length).position(1000));
+        byte[] ciphertext = new byte[plaintext.length];
+        body.position(0).get(ciphertext);
+        edocStream.writeBytes(ciphertext);
         edocStream.writeBytes(encryptor.finish());
         byte[] edoc = edocStream.toByteArray();
         EdekWithKeyIdHeader edek = encryptor.edek();
@@ -242,11 +249,15 @@ public class IroncoreAlloyTest {
 
         // Streaming decrypt round-trips across odd chunk boundaries.
         StreamingStandardDecryptor decryptor = sdk.standard().createStreamingDecryptor(edek, metadata).get();
+        ByteBuffer chunk = ByteBuffer.allocateDirect(13);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         for (int i = 0; i < edoc.length; i += 13) {
-            out.writeBytes(decryptor.decryptChunk(Arrays.copyOfRange(edoc, i, Math.min(i + 13, edoc.length))));
+            chunk.clear().put(edoc, i, Math.min(13, edoc.length - i)).flip();
+            byte[] plaintextChunk = new byte[decryptor.decryptChunk(chunk)];
+            chunk.get(plaintextChunk);
+            out.writeBytes(plaintextChunk);
         }
-        out.writeBytes(decryptor.finish());
+        decryptor.finish();
         assertArrayEquals(plaintext, out.toByteArray());
     }
 
@@ -298,8 +309,13 @@ public class IroncoreAlloyTest {
 
         StreamingStandardAttachedEncryptor encryptor = sdk.standardAttached().createStreamingAttachedEncryptor(metadata).get();
         ByteArrayOutputStream blobStream = new ByteArrayOutputStream();
-        blobStream.writeBytes(encryptor.encryptChunk(Arrays.copyOfRange(plaintext, 0, 1000)));
-        blobStream.writeBytes(encryptor.encryptChunk(Arrays.copyOfRange(plaintext, 1000, plaintext.length)));
+        blobStream.writeBytes(encryptor.header());
+        ByteBuffer body = ByteBuffer.allocateDirect(plaintext.length).put(plaintext);
+        encryptor.encryptChunk(body.position(0).limit(1000));
+        encryptor.encryptChunk(body.limit(plaintext.length).position(1000));
+        byte[] ciphertext = new byte[plaintext.length];
+        body.position(0).get(ciphertext);
+        blobStream.writeBytes(ciphertext);
         blobStream.writeBytes(encryptor.finish());
         byte[] blob = blobStream.toByteArray();
 
@@ -314,7 +330,7 @@ public class IroncoreAlloyTest {
         for (int i = 0; i < blob.length; i += 7) {
             out.writeBytes(decryptor.decryptChunk(Arrays.copyOfRange(blob, i, Math.min(i + 7, blob.length))).get());
         }
-        out.writeBytes(decryptor.finish().get());
+        decryptor.finish().get();
         assertArrayEquals(plaintext, out.toByteArray());
     }
 

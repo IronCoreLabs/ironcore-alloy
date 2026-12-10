@@ -262,9 +262,11 @@ mod test {
             .create_streaming_attached_encryptor(metadata)
             .await
             .unwrap();
-        let mut blob = Vec::new();
+        let mut blob = encryptor.header();
         for chunk in chunks {
-            blob.extend(encryptor.encrypt_chunk(chunk.to_vec()).unwrap());
+            let mut chunk = chunk.to_vec();
+            encryptor.encrypt_chunk(&mut chunk).unwrap();
+            blob.extend(chunk);
         }
         blob.extend(encryptor.finish().unwrap());
         blob
@@ -281,7 +283,7 @@ mod test {
         for piece in blob.chunks(chunk.max(1)) {
             out.extend(decryptor.decrypt_chunk(piece.to_vec()).await?);
         }
-        out.extend(decryptor.finish().await?);
+        decryptor.finish().await?;
         Ok(out)
     }
 

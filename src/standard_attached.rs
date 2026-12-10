@@ -106,10 +106,10 @@ pub trait StandardAttachedDocumentOps: Send + Sync {
     /// or legacy TSC data.
     fn get_searchable_edek_prefix(&self, id: i32) -> Vec<u8>;
     /// Create a streaming encryptor for a single large attached value. A DEK is generated/acquired
-    /// and the EDEK is written inline at the front of the stream (so there is nothing separate to
-    /// store). Drive the returned object with repeated `encrypt_chunk` calls followed by a single
-    /// `finish`; the concatenated output is a standard V5 attached document that decrypts with
-    /// either streaming or one-shot decrypt.
+    /// and the EDEK is written inline in the stream's `header` (so there is nothing separate to
+    /// store). Write the returned object's `header`, each chunk after `encrypt_chunk` has encrypted
+    /// it in place, and the tag from a single `finish`; together they are a standard V5 attached
+    /// document that decrypts with either streaming or one-shot decrypt.
     async fn create_streaming_attached_encryptor(
         &self,
         metadata: &AlloyMetadata,
