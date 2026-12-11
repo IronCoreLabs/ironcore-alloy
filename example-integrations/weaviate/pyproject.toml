@@ -3,11 +3,11 @@
 [project]
 name = "weaviate-example"
 authors = [{ name = "IronCore Labs", email = "info@ironcorelabs.com" }]
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = [
-    "ironcore-alloy>=0.11.2,<0.12",
+    "ironcore-alloy>=0.16.3,<0.17",
     "weaviate_client==4.4.0",
-    "sentence_transformers==2.3.1",
+    "sentence_transformers==5.6.0",
     "pydantic==2.6.1",
 ]
 dynamic = ["version"]
