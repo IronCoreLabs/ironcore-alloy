@@ -7,6 +7,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 public class StandaloneSubscriptionTest {
@@ -42,15 +43,15 @@ public class StandaloneSubscriptionTest {
     }
 
     @Test
-    public void closeStopsCheckingInUntilTheNextVectorOperation() throws Exception {
+    public void vectorOperationAfterCloseFails() throws Exception {
         TestSubscription subscription = TestSubscription.create();
         StandaloneVectorClient vector;
         try (Standalone sdk = new Standalone(standaloneConfiguration(), subscription.configuration())) {
             vector = sdk.vector();
             subscription.awaitLeaseRequests(1);
         }
-        encryptVector(vector);
-        subscription.awaitLeaseRequests(2);
+        ExecutionException failure = assertThrows(ExecutionException.class, () -> encryptVector(vector));
+        assertInstanceOf(AlloyException.SubscriptionException.class, failure.getCause());
     }
 
     @Test

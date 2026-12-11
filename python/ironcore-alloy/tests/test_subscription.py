@@ -182,12 +182,20 @@ async def test_flush_usage_completes(sdk):
     await asyncio.wait_for(sdk.flush_usage(), PATIENCE_SECONDS)
 
 
-def test_with_block_closes(sdk, credentials):
+def test_vector_operation_after_with_block_raises(sdk, credentials):
     with sdk as entered:
         vector_client = entered.vector()
         wait_for_activity(credentials.access_key, leases(1))
-    asyncio.run(encrypt_vector(vector_client))
-    wait_for_activity(credentials.access_key, leases(2))
+    with pytest.raises(AlloyError.SubscriptionError):
+        asyncio.run(encrypt_vector(vector_client))
+
+
+def test_client_of_a_collected_standalone_raises(credentials):
+    vector_client = Standalone(
+        standalone_configuration(), credentials.configuration()
+    ).vector()
+    with pytest.raises(AlloyError.SubscriptionError):
+        asyncio.run(encrypt_vector(vector_client))
 
 
 def test_with_block_propagates_exceptions(sdk):

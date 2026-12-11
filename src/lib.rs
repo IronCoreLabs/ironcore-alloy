@@ -226,12 +226,13 @@ impl Standalone {
     /// Reports usage not yet reported to the subscription console and stops checking in. Blocks the
     /// calling thread until both are done.
     ///
-    /// Usage that could not be delivered stays in the cache directory for the next run, and this
-    /// returns the error. Inside a Tokio runtime it returns an error at once and does nothing: await
-    /// `flush_usage()` there. A vector operation after this starts checking in again.
+    /// Vector operations on this `Standalone`'s clients return an error afterwards. Usage that
+    /// could not be delivered stays in the cache directory for the next run, and this returns the
+    /// error. Inside a Tokio runtime it returns an error at once and does nothing: await
+    /// `shutdown()` there.
     ///
-    /// Dropping the `Standalone` does the same and discards any error, which is what `close()` does
-    /// in Java and Kotlin.
+    /// Dropping the `Standalone` closes it and discards any error, which is what `close()` does in
+    /// Java and Kotlin. Keep it alive for as long as its clients are in use.
     pub fn close(&self) -> Result<(), AlloyError> {
         self.subscription.close()
     }
@@ -253,6 +254,10 @@ impl Standalone {
     }
 }
 impl Standalone {
+    /// `close()` without blocking the thread, for a caller inside a Tokio runtime.
+    pub async fn shutdown(&self) -> Result<(), AlloyError> {
+        self.subscription.shutdown().await
+    }
     pub(crate) fn with_console(
         config: &StandaloneConfiguration,
         subscription: &SubscriptionConfiguration,
@@ -273,7 +278,7 @@ impl Standalone {
 }
 impl Drop for Standalone {
     fn drop(&mut self) {
-        let _ = self.subscription.close();
+        self.subscription.close_on_drop();
     }
 }
 #[derive(uniffi::Object)]

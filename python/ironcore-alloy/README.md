@@ -43,6 +43,8 @@ atexit.register(sdk.close)
 
 `await sdk.flush_usage()` reports usage and keeps the check-in running.
 
+Closing is final: vector operations on the SDK's clients raise `AlloyError.SubscriptionError` afterwards. A `Standalone` nothing references is closed when it is collected, so keep it referenced for as long as its clients are in use.
+
 ## Local
 
 Run `cargo run -p mock-console -- hatch test --all` to run the full test matrix against `mock-console`, a stand-in for the IronCore subscription console. If there have been changes to `pyproject.toml` since you were last running things, run `hatch env prune` from within `python/ironcore-alloy` to make sure any future commands fetch the correct environment.

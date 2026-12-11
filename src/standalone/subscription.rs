@@ -4,6 +4,7 @@ use ironcore_subscription_client::{
     CheckinConfig, Product, SubscriptionClient, SubscriptionClientError,
 };
 use once_cell::race::OnceBox;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 const PRODUCTION_CONSOLE_URL: &str = "https://subscription.ironcorelabs.com";
@@ -21,6 +22,7 @@ const GRACE_PERIOD_HOURS: u64 = 48;
 
 const NO_RUNTIME_TO_START_ON: &str = "`Standalone` checks in with the IronCore subscription console and reports usage in the background, which needs a Tokio runtime. Make this call inside one, or enable ironcore-alloy's `owned-runtime` cargo feature to have `Standalone` run its own.";
 const NO_RUNTIME_TO_REPORT_ON: &str = "Usage could not be reported: the Tokio runtime this `Standalone` was constructed in has shut down, or is a current_thread runtime and this call was made outside it. What was pending stays in the cache directory for the next run.";
+const CLOSED: &str = "This `Standalone` was closed, or was dropped or garbage collected while its clients were still in use. Keep it open and referenced until its clients are done.";
 
 /// The client's `NoRuntime` as `msg`, and its other errors unchanged.
 fn no_runtime_as(msg: &'static str) -> impl Fn(SubscriptionClientError) -> AlloyError {
@@ -88,10 +90,13 @@ struct Link {
     next: OnceBox<Link>,
 }
 
-/// Gives each process its own subscription client.
+/// Gives each process its own subscription client, until it is closed.
 pub(crate) struct Subscription {
     config: CheckinConfig,
     links: OnceBox<Link>,
+    /// Set by the first close, for good. Kept outside the links, where a forked child inherits it
+    /// without taking its parent's lock.
+    closed: AtomicBool,
 }
 
 impl Subscription {
@@ -115,6 +120,7 @@ impl Subscription {
                 checkin_interval_hours: CHECKIN_INTERVAL_HOURS,
             },
             links: OnceBox::new(),
+            closed: AtomicBool::new(false),
         };
         subscription.client()?;
         Ok(subscription)
@@ -144,9 +150,14 @@ impl Subscription {
         }
     }
 
-    /// This process's client, started if a fork or `close()` left the process without one.
+    /// This process's client, started here in a forked child. An error once closed.
     pub(crate) fn client(&self) -> Result<Arc<SubscriptionClient>, AlloyError> {
         let mut client = lock(&self.link_or_new().client);
+        if self.closed.load(Ordering::Relaxed) {
+            return Err(AlloyError::SubscriptionError {
+                msg: CLOSED.to_string(),
+            });
+        }
         match client.as_ref() {
             Some(running) => Ok(running.clone()),
             None => {
@@ -160,20 +171,52 @@ impl Subscription {
         }
     }
 
-    /// Reports pending usage and stops this process's client, blocking until both are done. Starts
-    /// no client in a process that has none.
+    /// Closes the subscription in this process and takes its client, if it has one.
+    fn end(&self) -> Option<Arc<SubscriptionClient>> {
+        let mut client = lock(&self.link_or_new().client);
+        self.closed.store(true, Ordering::Relaxed);
+        client.take()
+    }
+
+    /// Reports pending usage and closes, blocking until both are done. Starts no client in a
+    /// process that has none.
     pub(crate) fn close(&self) -> Result<(), AlloyError> {
         if tokio::runtime::Handle::try_current().is_ok() {
             return Err(AlloyError::SubscriptionError {
-                msg: "`close()` blocks, so it can't be called inside a Tokio runtime. Await `flush_usage()` there."
+                msg: "`close()` blocks, so it can't be called inside a Tokio runtime. Await `shutdown()` there."
                     .to_string(),
             });
         }
-        match self.link().and_then(|link| lock(&link.client).take()) {
+        match self.end() {
             Some(client) => client
                 .shutdown_blocking()
                 .map_err(no_runtime_as(NO_RUNTIME_TO_REPORT_ON)),
             None => Ok(()),
+        }
+    }
+
+    /// `close()` that awaits the report.
+    pub(crate) async fn shutdown(&self) -> Result<(), AlloyError> {
+        match self.end() {
+            Some(client) => client
+                .shutdown()
+                .await
+                .map_err(no_runtime_as(NO_RUNTIME_TO_REPORT_ON)),
+            None => Ok(()),
+        }
+    }
+
+    /// `close()` for a destructor. Inside a Tokio runtime it leaves the report to a task there.
+    pub(crate) fn close_on_drop(&self) {
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => {
+                if let Some(client) = self.end() {
+                    runtime.spawn(async move { client.shutdown().await });
+                }
+            }
+            Err(_) => {
+                let _ = self.close();
+            }
         }
     }
 
@@ -300,9 +343,8 @@ mod tests {
         Standalone::with_console(&config, &test.configuration, console()).unwrap()
     }
 
-    async fn encrypt_a_vector(standalone: &Standalone) {
-        standalone
-            .vector()
+    async fn encrypt_a_vector(vector: &impl VectorOps) -> Result<(), AlloyError> {
+        vector
             .encrypt(
                 PlaintextVector {
                     plaintext_vector: vec![0.1, 0.2, 0.3],
@@ -312,7 +354,7 @@ mod tests {
                 &AlloyMetadata::new_simple(TenantId("tenant".to_string())),
             )
             .await
-            .unwrap();
+            .map(|_| ())
     }
 
     async fn record_usage(standalone: &Standalone, count: u64) {
@@ -365,7 +407,7 @@ mod tests {
         block_on(standalone.flush_usage()).unwrap();
         assert_eq!(test.activity().usage(&counter()), 2);
 
-        block_on(encrypt_a_vector(&standalone));
+        block_on(encrypt_a_vector(&*standalone.vector())).unwrap();
         block_on(record_usage(&standalone, 1));
         block_on(standalone.flush_usage()).unwrap();
         let activity = test.activity();
@@ -377,20 +419,33 @@ mod tests {
     }
 
     #[test]
-    fn vector_operation_after_close_checks_in_again() {
+    fn vector_operation_after_close_is_an_error() {
         let test = TestSubscription::new();
         let standalone = standalone(&test);
-        wait_until("the first client's lease request arrives", || {
-            test.activity().lease_requests == 1
-        });
         standalone.close().unwrap();
         standalone.close().unwrap();
 
-        block_on(encrypt_a_vector(&standalone));
+        assert!(matches!(
+            block_on(encrypt_a_vector(&*standalone.vector())),
+            Err(AlloyError::SubscriptionError { .. })
+        ));
+        block_on(standalone.flush_usage()).unwrap();
+    }
 
-        wait_until("the restarted client's lease request arrives", || {
-            test.activity().lease_requests == 2
-        });
+    #[test]
+    fn dropping_the_standalone_reports_and_closes_its_clients() {
+        let test = TestSubscription::new();
+        let standalone = standalone(&test);
+        block_on(record_usage(&standalone, 5));
+        let vector = standalone.vector();
+
+        drop(standalone);
+
+        assert_eq!(test.activity().usage(&counter()), 5);
+        assert!(matches!(
+            block_on(encrypt_a_vector(&*vector)),
+            Err(AlloyError::SubscriptionError { .. })
+        ));
     }
 
     #[tokio::test]
@@ -406,6 +461,44 @@ mod tests {
         standalone.flush_usage().await.unwrap();
 
         assert_eq!(test.activity().usage(&counter()), 4);
+    }
+
+    #[tokio::test]
+    async fn shutdown_inside_a_runtime_reports_and_closes() {
+        let test = TestSubscription::new();
+        let standalone = standalone(&test);
+        record_usage(&standalone, 4).await;
+
+        standalone.shutdown().await.unwrap();
+
+        assert_eq!(test.activity().usage(&counter()), 4);
+        assert!(matches!(
+            encrypt_a_vector(&*standalone.vector()).await,
+            Err(AlloyError::SubscriptionError { .. })
+        ));
+    }
+
+    #[tokio::test]
+    async fn dropping_inside_a_runtime_reports_and_closes_its_clients() {
+        let test = TestSubscription::new();
+        let standalone = standalone(&test);
+        record_usage(&standalone, 6).await;
+        let vector = standalone.vector();
+
+        drop(standalone);
+
+        assert!(matches!(
+            encrypt_a_vector(&*vector).await,
+            Err(AlloyError::SubscriptionError { .. })
+        ));
+        let deadline = Instant::now() + PATIENCE;
+        while test.activity().usage(&counter()) != 6 {
+            assert!(
+                Instant::now() < deadline,
+                "the dropped `Standalone` never reported"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
     }
 
     /// A client on a runtime of its own would check in while nothing drives the host's.

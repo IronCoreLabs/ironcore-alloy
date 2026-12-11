@@ -34,7 +34,7 @@ pub enum AlloyError {
         msg: String,
     },
     /// Error starting the background check-ins with the IronCore subscription console, checking in,
-    /// or reporting usage.
+    /// or reporting usage. Also a vector operation on a `Standalone` that has been closed.
     SubscriptionError { msg: String },
 }
 

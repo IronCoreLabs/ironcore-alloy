@@ -29,7 +29,7 @@ class StandaloneSubscriptionTest {
     }
 
     @Test
-    fun vectorOperationAfterUseBlockChecksInAgain() {
+    fun vectorOperationAfterUseBlockFails() {
         val subscription = TestSubscription()
         val vector =
                 Standalone(vectorOnlyConfiguration(), subscription.configuration()).use { sdk ->
@@ -37,9 +37,9 @@ class StandaloneSubscriptionTest {
                     sdk.vector()
                 }
         vector.use {
-            runBlocking { encryptAVector(vector) }
-
-            awaitLeaseRequests(subscription.accessKey, 2)
+            assertFailsWith<AlloyException.SubscriptionException> {
+                runBlocking { encryptAVector(vector) }
+            }
         }
     }
 

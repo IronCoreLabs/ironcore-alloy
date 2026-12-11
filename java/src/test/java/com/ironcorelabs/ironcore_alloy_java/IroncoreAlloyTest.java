@@ -168,7 +168,6 @@ public class IroncoreAlloyTest {
             ))
         );
         StandaloneConfiguration config2 = new StandaloneConfiguration(standardSecrets, deterministicSecrets, vectorSecrets2);
-        Standalone sdk2 = new Standalone(config2, TestSubscription.create().configuration());
         float[] ciphertext = new float[]{4422816.0f, 15091436.0f, 9409391.0f};
         byte[] iclMetadata = base64ToByteArray("AAAAAoEACgxFUZiS8PORQubGnk8SIJKbkabplwXSyzEJvXKalrg+Os+OCyDFzMZ2Tf3rei8g");
         EncryptedVector encrypted = new EncryptedVector(ciphertext, new SecretPath(""), new DerivationPath(""), new EncryptedBytes(iclMetadata));
@@ -177,7 +176,10 @@ public class IroncoreAlloyTest {
         EncryptedVectors vectors = new EncryptedVectors(Map.of(testVecId, encrypted));
         AlloyMetadata metadata = AlloyMetadata.newSimple(testTenantId);
 
-        VectorRotateResult rotated = sdk2.vector().rotateVectors(vectors, metadata, new TenantId("tenant")).get();
+        VectorRotateResult rotated;
+        try (Standalone sdk2 = new Standalone(config2, TestSubscription.create().configuration())) {
+            rotated = sdk2.vector().rotateVectors(vectors, metadata, new TenantId("tenant")).get();
+        }
         assertEquals(1, rotated.successes().size());
         assertEquals(0, rotated.failures().size());
         assertTrue(rotated.successes().containsKey(testVecId));
@@ -188,8 +190,10 @@ public class IroncoreAlloyTest {
             ))
         );
         StandaloneConfiguration config3 = new StandaloneConfiguration(standardSecrets, deterministicSecrets, vectorSecrets3);
-        Standalone sdk3 = new Standalone(config3, TestSubscription.create().configuration());
-        PlaintextVector decrypted = sdk3.vector().decrypt(rotated.successes().get(testVecId), metadata).get();
+        PlaintextVector decrypted;
+        try (Standalone sdk3 = new Standalone(config3, TestSubscription.create().configuration())) {
+            decrypted = sdk3.vector().decrypt(rotated.successes().get(testVecId), metadata).get();
+        }
         float[] expected = new float[]{1.0f, 2.0f, 3.0f};
         for (int i = 0; i < decrypted.plaintextVector().length; i++) {
             assertEquals(expected[i], decrypted.plaintextVector()[i], floatComparisonDelta);
