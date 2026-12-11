@@ -1,6 +1,6 @@
 ## 0.17.0
 
-- Update to uniffi 0.33.0 and uniffi-bindgen-java 0.6.0.
+- Update to uniffi 0.33.0 and uniffi-bindgen-java 0.6.1.
 - Java: a call that returns an error no longer leaks native memory, and an object passed as an argument can no longer be freed by the garbage collector during the call.
 - Python: `from ironcore_alloy import *` now also imports the type aliases, such as `TenantId`, `FieldId` and `PlaintextBytes`.
 - Streaming chunks are no longer copied across the language boundary, or copied again inside Rust to authenticate them.
