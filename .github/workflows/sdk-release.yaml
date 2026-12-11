@@ -20,6 +20,13 @@ jobs:
     needs: generate-cdylibs
     runs-on: ubuntu-24.04
     steps:
+      - name: Configure git ssh access
+        run: |
+          mkdir -p "${HOME}/.ssh"
+          chmod 700 "${HOME}/.ssh"
+          echo '${{ secrets.LEEROY_PRIVATE_SSH_KEY }}' > "${HOME}/.ssh/id_ed25519"
+          chmod 600 "${HOME}/.ssh/id_ed25519"
+          ssh-keyscan github.com > "${HOME}/.ssh/known_hosts"
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
@@ -56,6 +63,13 @@ jobs:
     needs: generate-cdylibs
     runs-on: ubuntu-24.04
     steps:
+      - name: Configure git ssh access
+        run: |
+          mkdir -p "${HOME}/.ssh"
+          chmod 700 "${HOME}/.ssh"
+          echo '${{ secrets.LEEROY_PRIVATE_SSH_KEY }}' > "${HOME}/.ssh/id_ed25519"
+          chmod 600 "${HOME}/.ssh/id_ed25519"
+          ssh-keyscan github.com > "${HOME}/.ssh/known_hosts"
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
@@ -100,6 +114,13 @@ jobs:
     needs: generate-cdylibs
     runs-on: ubuntu-24.04
     steps:
+      - name: Configure git ssh access
+        run: |
+          mkdir -p "${HOME}/.ssh"
+          chmod 700 "${HOME}/.ssh"
+          echo '${{ secrets.LEEROY_PRIVATE_SSH_KEY }}' > "${HOME}/.ssh/id_ed25519"
+          chmod 600 "${HOME}/.ssh/id_ed25519"
+          ssh-keyscan github.com > "${HOME}/.ssh/known_hosts"
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
@@ -137,6 +158,13 @@ jobs:
     needs: generate-cdylibs
     runs-on: ubuntu-24.04
     steps:
+      - name: Configure git ssh access
+        run: |
+          mkdir -p "${HOME}/.ssh"
+          chmod 700 "${HOME}/.ssh"
+          echo '${{ secrets.LEEROY_PRIVATE_SSH_KEY }}' > "${HOME}/.ssh/id_ed25519"
+          chmod 600 "${HOME}/.ssh/id_ed25519"
+          ssh-keyscan github.com > "${HOME}/.ssh/known_hosts"
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
