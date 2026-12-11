@@ -9,9 +9,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 const PRODUCTION_CONSOLE_URL: &str = "https://subscription.ironcorelabs.com";
 #[cfg(feature = "dev-subscription")]
-const CONSOLE_URL_VAR: &str = "SUBSCRIPTION_CONSOLE_URL";
+const CONSOLE_URL_VAR: &str = "IRONCORE_ALLOY_DEV_CONSOLE_URL";
 #[cfg(feature = "dev-subscription")]
-const PUBLIC_KEY_VAR: &str = "SUBSCRIPTION_PUBLIC_KEY";
+const PUBLIC_KEY_VAR: &str = "IRONCORE_ALLOY_DEV_CONSOLE_PUBLIC_KEY";
 
 /// Usage past a `hard` cap runs until the first check-in after the console has received it: up to
 /// this interval plus the client's reporting lag of up to 5 minutes.
@@ -53,7 +53,7 @@ impl Console {
         let public_keys =
             std::env::var(PUBLIC_KEY_VAR).map_err(|_| AlloyError::InvalidConfiguration {
                 msg: format!(
-                    "A `dev-subscription` build needs {PUBLIC_KEY_VAR} set to the subscription console's lease signing keys."
+                    "This is a `dev-subscription` build of ironcore-alloy, which needs {PUBLIC_KEY_VAR} set to the lease signing keys of the subscription console it should trust. To run against the mock console: `cargo run -p mock-console -- <command>`."
                 ),
             })?;
         let url =

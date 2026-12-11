@@ -77,7 +77,7 @@ dependencies = ["pyperf==2.6.2"]
 
 [tool.hatch.envs.bench.scripts]
 # pyperf starts its worker processes without the caller's environment, apart from a few variables and the ones named here.
-bench = "rm bench.json; python bench.py --inherit-environ SUBSCRIPTION_CONSOLE_URL,SUBSCRIPTION_PUBLIC_KEY -o bench.json"
+bench = "rm bench.json; python bench.py --inherit-environ IRONCORE_ALLOY_DEV_CONSOLE_URL,IRONCORE_ALLOY_DEV_CONSOLE_PUBLIC_KEY -o bench.json"
 stats = "pyperf stats bench.json"
 
 [tool.coverage.run]

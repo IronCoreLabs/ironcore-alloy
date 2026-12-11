@@ -85,7 +85,7 @@ def http_get(url: str) -> bytes:
 def key_activity(access_key: AccessKey) -> KeyActivity:
     activity = json.loads(
         http_get(
-            f"{os.environ['SUBSCRIPTION_CONSOLE_URL']}/mock/access-keys/{access_key}"
+            f"{os.environ['IRONCORE_ALLOY_DEV_CONSOLE_URL']}/mock/access-keys/{access_key}"
         )
     )
     return KeyActivity(

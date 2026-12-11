@@ -47,8 +47,8 @@ bench = false
 default = ["bindgen"]
 integration_tests = []
 bindgen = ["uniffi/cli", "dep:uniffi-bindgen-java"]
-# Takes the subscription console's URL and lease signing keys from SUBSCRIPTION_CONSOLE_URL and
-# SUBSCRIPTION_PUBLIC_KEY. Release artifacts are built without it.
+# Takes the subscription console's URL and lease signing keys from IRONCORE_ALLOY_DEV_CONSOLE_URL
+# and IRONCORE_ALLOY_DEV_CONSOLE_PUBLIC_KEY. Release artifacts are built without it.
 dev-subscription = ["ironcore-subscription-client/custom-public-key"]
 # Runs `Standalone`'s subscription check-ins and usage reporting on a Tokio runtime of their own
 # when it is constructed outside one. The Python, Kotlin and Java builds enable it.

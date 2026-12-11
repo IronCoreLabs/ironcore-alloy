@@ -42,8 +42,8 @@ private val leaseRequestsField = Regex(""""lease_requests"\s*:\s*(\d+)""")
 
 fun leaseRequests(accessKey: AccessKey): Int {
     val consoleUrl =
-            System.getenv("SUBSCRIPTION_CONSOLE_URL")
-                    ?: error("SUBSCRIPTION_CONSOLE_URL is not set. Run the tests under mock-console.")
+            System.getenv("IRONCORE_ALLOY_DEV_CONSOLE_URL")
+                    ?: error("IRONCORE_ALLOY_DEV_CONSOLE_URL is not set. Run the tests under mock-console.")
     val request = HttpRequest.newBuilder(URI.create("$consoleUrl/mock/access-keys/${accessKey.value}")).build()
     val response = consoleHttp.send(request, HttpResponse.BodyHandlers.ofString())
     check(response.statusCode() == 200) { "The mock console answered ${response.statusCode()}: ${response.body()}" }

@@ -46,8 +46,8 @@ record TestSubscription(String accessKey, String secretKey, Path cacheDir) {
     }
 
     int leaseRequests() throws IOException, InterruptedException {
-        String consoleUrl = Objects.requireNonNull(System.getenv("SUBSCRIPTION_CONSOLE_URL"),
-                "SUBSCRIPTION_CONSOLE_URL is unset: run the tests under mock-console");
+        String consoleUrl = Objects.requireNonNull(System.getenv("IRONCORE_ALLOY_DEV_CONSOLE_URL"),
+                "IRONCORE_ALLOY_DEV_CONSOLE_URL is unset: run the tests under mock-console");
         HttpRequest request = HttpRequest.newBuilder(URI.create(consoleUrl + "/mock/access-keys/" + accessKey))
                 .timeout(TIMEOUT)
                 .build();

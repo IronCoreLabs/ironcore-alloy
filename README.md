@@ -72,7 +72,7 @@ This project defaults to compiling with the `metadata` feature on for now, but `
 
 After either of the non-`--lib` `cargo` commands have been run, the Kotlin and Python project directories will be in a state that you can play around with them as though they were native libraries of that language.
 
-The tests, benchmarks and examples run against `mock-console`, a stand-in for the IronCore subscription console in this repository. The `dev-subscription` cargo feature makes the SDK take the console's URL and lease signing keys from `SUBSCRIPTION_CONSOLE_URL` and `SUBSCRIPTION_PUBLIC_KEY`, and `cargo run -p mock-console -- <command>` runs a command with both set. `cargo t` turns the feature on and starts the mock console itself. Release artifacts are built without the feature.
+The tests, benchmarks and examples run against `mock-console`, a stand-in for the IronCore subscription console in this repository. The `dev-subscription` cargo feature makes the SDK take the console's URL and lease signing keys from `IRONCORE_ALLOY_DEV_CONSOLE_URL` and `IRONCORE_ALLOY_DEV_CONSOLE_PUBLIC_KEY`, and `cargo run -p mock-console -- <command>` runs a command with both set. `cargo t` turns the feature on and starts the mock console itself. Release artifacts are built without the feature.
 
 - `cd kotlin; cargo run -p mock-console -- ./gradlew test` will manually run only the Kotlin tests.
 - `cd java; cargo run -p mock-console -- ./gradlew test` will manually run only the Java tests.

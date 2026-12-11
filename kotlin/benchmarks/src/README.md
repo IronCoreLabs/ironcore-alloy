@@ -12,7 +12,7 @@ cargo run -p mock-console -- ./gradlew bench
 
 ## Subscription Console
 
-The `Standalone` benchmarks construct their SDK with made-up subscription credentials, so they run under the mock subscription console from the `mock-console` package at the repository root. `cargo run -p mock-console -- <command>` starts the mock and runs the command with `SUBSCRIPTION_CONSOLE_URL` and `SUBSCRIPTION_PUBLIC_KEY` pointing at it.
+The `Standalone` benchmarks construct their SDK with made-up subscription credentials, so they run under the mock subscription console from the `mock-console` package at the repository root. `cargo run -p mock-console -- <command>` starts the mock and runs the command with `IRONCORE_ALLOY_DEV_CONSOLE_URL` and `IRONCORE_ALLOY_DEV_CONSOLE_PUBLIC_KEY` pointing at it.
 
 ## Tenant Security Proxy
 

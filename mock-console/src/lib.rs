@@ -214,7 +214,7 @@ impl MockConsole {
         format!("http://{}", self.addr)
     }
 
-    /// The lease signing key, as `SUBSCRIPTION_PUBLIC_KEY` takes it.
+    /// The lease signing key, as `IRONCORE_ALLOY_DEV_CONSOLE_PUBLIC_KEY` takes it.
     pub fn public_key(&self) -> String {
         format!(
             "ed25519:{}",
@@ -225,8 +225,8 @@ impl MockConsole {
     /// The environment that points an alloy built with `dev-subscription` at this console.
     pub fn env(&self) -> [(&'static str, String); 2] {
         [
-            ("SUBSCRIPTION_CONSOLE_URL", self.url()),
-            ("SUBSCRIPTION_PUBLIC_KEY", self.public_key()),
+            ("IRONCORE_ALLOY_DEV_CONSOLE_URL", self.url()),
+            ("IRONCORE_ALLOY_DEV_CONSOLE_PUBLIC_KEY", self.public_key()),
         ]
     }
 
