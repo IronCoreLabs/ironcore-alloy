@@ -1,5 +1,9 @@
 name: Python/Kotlin/Java CI
 on:
+  # Saves the Gradle caches pull requests restore, which they can only take from their own branch
+  # or main. Twice a week keeps main's entries inside GitHub's 7-day expiry.
+  schedule:
+    - cron: 0 14 * * 1,4
   pull_request:
   workflow_dispatch:
 
@@ -32,6 +36,10 @@ jobs:
         with:
           distribution: "temurin"
           java-version: "25"
+          cache: gradle
+          cache-dependency-path: |
+            kotlin/*.gradle.kts
+            kotlin/gradle/wrapper/gradle-wrapper.properties
       - uses: actions/download-artifact@v8
         with:
           name: ${{ join(matrix.runs-on) }}-
@@ -44,7 +52,7 @@ jobs:
           --language kotlin --out-dir kotlin --no-format
         working-directory: kotlin/src/main
       - name: Run Kotlin tests
-        run: cargo run -p mock-console -- ./gradlew test
+        run: cargo run -p mock-console -- ../.github/scripts/gradlew-with-retry.sh test
         working-directory: kotlin
 
   java-test:
@@ -60,6 +68,10 @@ jobs:
         with:
           distribution: "temurin"
           java-version: "25"
+          cache: gradle
+          cache-dependency-path: |
+            java/*.gradle.kts
+            java/gradle/wrapper/gradle-wrapper.properties
       - uses: actions/download-artifact@v8
         with:
           name: ${{ join(matrix.runs-on) }}-
@@ -72,7 +84,7 @@ jobs:
           --out-dir java
         working-directory: java/src/main
       - name: Run Java tests
-        run: cargo run -p mock-console -- ./gradlew test
+        run: cargo run -p mock-console -- ../.github/scripts/gradlew-with-retry.sh test
         working-directory: java
 
   python-test:

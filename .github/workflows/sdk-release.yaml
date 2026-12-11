@@ -46,7 +46,7 @@ jobs:
         run: cargo run --bin uniffi-bindgen generate resources/linux-x86-64/libironcore_alloy.so --language kotlin --out-dir kotlin
         working-directory: kotlin/src/main
       - name: Publish
-        run: ./gradlew publishToSonatype closeAndReleaseSonatypeStagingRepository
+        run: ../.github/scripts/gradlew-with-retry.sh publishToSonatype closeAndReleaseSonatypeStagingRepository
         working-directory: kotlin
         env:
           ORG_GRADLE_PROJECT_sonatypeUsername: ${{ secrets.SONATYPE_USERNAME }}
@@ -61,6 +61,10 @@ jobs:
         with:
           distribution: "temurin"
           java-version: "25"
+          cache: gradle
+          cache-dependency-path: |
+            java/*.gradle.kts
+            java/gradle/wrapper/gradle-wrapper.properties
       - uses: actions/download-artifact@v8
         with:
           path: ${{ github.workspace }}/java/src/main/resources/
@@ -86,7 +90,7 @@ jobs:
         run: cargo run --bin uniffi-bindgen-java generate resources/linux-x86-64/libironcore_alloy.so --out-dir java
         working-directory: java/src/main
       - name: Publish
-        run: ./gradlew publishToSonatype closeAndReleaseSonatypeStagingRepository
+        run: ../.github/scripts/gradlew-with-retry.sh publishToSonatype closeAndReleaseSonatypeStagingRepository
         working-directory: java
         env:
           ORG_GRADLE_PROJECT_sonatypeUsername: ${{ secrets.SONATYPE_USERNAME }}

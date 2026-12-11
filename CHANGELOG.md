@@ -5,6 +5,7 @@
 - Python: `from ironcore_alloy import *` now also imports the type aliases, such as `TenantId`, `FieldId` and `PlaintextBytes`.
 - Streaming chunks are no longer copied across the language boundary, or copied again inside Rust to authenticate them.
 - `Standalone` reports usage to the IronCore subscription console: `close()` reports what is pending and stops the background check-in for good, and `flush_usage()` reports and keeps running. Python's `Standalone` is a context manager. In Kotlin and Java `close()` is the one every generated class already has, so `use { }`, try-with-resources and a shutdown hook report too. Rust has `shutdown().await` for callers inside a Tokio runtime.
+- The Python, Java and Kotlin packages now declare their license as `AGPL-3.0-only`, matching the Rust crate. They previously declared AGPL v3 or later.
 
 ### Breaking Changes
 

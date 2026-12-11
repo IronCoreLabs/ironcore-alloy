@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2023 IronCore Labs <info@ironcorelabs.com>
 #
-# SPDX-License-Identifier: AGPLv3+
+# SPDX-License-Identifier: AGPL-3.0-only
 
 from .ironcore_alloy import *
 from .ironcore_alloy import Standalone
