@@ -1,16 +1,45 @@
 # Kotlin build and publish info
 
+## Usage
+
+`Standalone` takes a `SubscriptionConfiguration` next to its `StandaloneConfiguration`. See [Subscription](../README.md#subscription) for where the access key and secret key come from.
+
+```kotlin
+val subscription = SubscriptionConfiguration(
+    System.getenv("ICL_ACCESS_KEY"),
+    System.getenv("ICL_SECRET_KEY"),
+    "/var/cache/my-app/ironcore-alloy" // a writable directory
+)
+
+Standalone(standaloneConfig, subscription).use { sdk ->
+    val encrypted = sdk.vector().encrypt(plaintextVector, metadata)
+}
+```
+
+Leaving the `use { }` block reports pending usage to the subscription console and stops the SDK's background check-ins. An SDK that lives as long as the process can be closed from a shutdown hook instead:
+
+```kotlin
+val sdk = Standalone(standaloneConfig, subscription)
+Runtime.getRuntime().addShutdownHook(Thread { sdk.close() })
+```
+
+Closing is final: vector operations on the SDK's clients throw `AlloyException.SubscriptionException` afterwards. The garbage collector closes a `Standalone` nothing references, so keep a reference to it for as long as its clients are in use.
+
+`close()` discards a failure to deliver usage. `sdk.flushUsage()` is a suspend function that reports pending usage, throws an `AlloyException` if it could not be delivered, and keeps the SDK running.
+
 ## Build
 
 Ensure the library and source have been created, typically done by running `cargo t` in `../`.
 
 ## Testing
 
-`./gradlew test`
+The tests construct `Standalone` SDKs, which check in with a subscription console. Run them under the mock console:
+
+`cargo run --example mock-console -- ./gradlew test`
 
 ## Benchmarking
 
-You can run the benchmarks `./gradlew bench`.
+You can run the benchmarks `cargo run --example mock-console -- ./gradlew bench`.
 
 More information about the benchmarks is in its [README](./benchmarks/src/README.md).
 

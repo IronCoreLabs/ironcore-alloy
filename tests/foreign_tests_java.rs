@@ -31,9 +31,14 @@ mod test {
         )?;
         // generate the bindings to go with the just compiled binary
         generate_java_bindings(dynamic_library_paths[0].clone(), main_src_path)?;
+        let console = subscription_console_mock::MockConsole::start()?;
         // run the gradle test command and print the output as though it were our output
         let mut handle = std::process::Command::new("./gradlew")
             .args(["test"])
+            .envs(ironcore_alloy::standalone::dev_console_env(
+                console.url(),
+                console.public_key(),
+            ))
             .current_dir(java_dir)
             .spawn()
             .unwrap();

@@ -4,8 +4,9 @@ version = "0.16.4-pre.9"
 description = "IronCore Labs SDK for all your different Application Layer Encryption needs"
 authors = ["IronCore Labs <info@ironcorelabs.com>"]
 edition = "2024"
-# We exclude Cargo.lock instead of deleting it because we want consistent builds for generated SDKs
-exclude = ["Cargo.lock"]
+# We exclude Cargo.lock instead of deleting it because we want consistent builds for generated SDKs.
+# mock-console.rs needs a dev-dependency that publishing drops.
+exclude = ["Cargo.lock", "mock-console.rs"]
 license = "AGPL-3.0-only"
 documentation = "https://docs.rs/ironcore-alloy"
 readme = "README.md"
@@ -39,6 +40,12 @@ bench = false
 default = ["bindgen"]
 integration_tests = []
 bindgen = ["uniffi/cli", "dep:uniffi-bindgen-java"]
+# Takes the subscription console's URL and lease signing keys from IRONCORE_ALLOY_DEV_CONSOLE_URL
+# and IRONCORE_ALLOY_DEV_CONSOLE_PUBLIC_KEY. Release artifacts are built without it.
+dev-subscription = ["ironcore-subscription-client/custom-public-key"]
+# Runs `Standalone`'s subscription check-ins and usage reporting on a Tokio runtime of their own
+# when it is constructed outside one. The Python, Kotlin and Java builds enable it.
+owned-runtime = ["ironcore-subscription-client/owned-runtime"]
 
 [dependencies]
 aes = "0.9.3"
@@ -52,8 +59,12 @@ ctr = "0.10"
 futures = "0.3.32"
 ghash = "0.6"
 ironcore-documents = "0.3.2"
+# Unpublished. From the same subscription-console ref as `subscription-console-mock` below, or the
+# mock links a second copy of the client.
+ironcore-subscription-client = { git = "ssh://git@github.com/IronCoreLabs/subscription-console.git", branch = "mock-console-crate" }
 itertools = "0.15"
 ndarray = "0.17"
+once_cell = "1.21"
 protobuf = { version = "3.3", features = ["with-bytes"] }
 rand = "0.10"
 rand_chacha = "0.10"
@@ -69,8 +80,9 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.150", features = ["float_roundtrip"] }
 subtle = "2"
 thiserror = "2.0.18"
+tokio = { version = "1.52", default-features = false, features = ["rt"] }
 uniffi = { version = "0.33.0", features = ["tokio"] }
-uniffi-bindgen-java = { version = "0.6.0", optional = true }
+uniffi-bindgen-java = { version = "0.6.1", optional = true }
 z85 = "3.0.7"
 
 [dev-dependencies]
@@ -86,12 +98,23 @@ cargo_metadata = "0.23"
 criterion = { version = "0.8", features = ["async_tokio"] }
 hex = "0.4.3"
 hex-literal = "1.1.0"
+# Turns the subscription features on for tests and benchmarks, which run against the mock console.
+ironcore-alloy = { path = ".", features = ["dev-subscription", "owned-runtime"] }
 lazy_static = "1.5"
+libc = "0.2"
 proptest = "1.11.0"
 rstest = "0.29"
-tokio = { version = "1.52", features = ["macros", "rt-multi-thread"] }
+# A stand-in for the IronCore subscription console. It stays unpublished, so a build from a checkout
+# needs access to its repository.
+subscription-console-mock = { git = "ssh://git@github.com/IronCoreLabs/subscription-console.git", branch = "mock-console-crate" }
+tempfile = "3"
+tokio = { version = "1.52", features = ["macros", "rt-multi-thread", "time"] }
 uniffi_bindgen = "0.33.0"
 z85 = "3.0.7"
+
+[[example]]
+name = "mock-console"
+path = "mock-console.rs"
 
 [[bench]]
 name = "ironcore_alloy_bench"

@@ -59,6 +59,7 @@ extra-dependencies = [
   "pytest-metadata==3.1.1",
   "pytest-asyncio==1.3.0",
   "aiohttp==3.13.5",
+  "gunicorn==27.0.1",
 ]
 
 [tool.hatch.envs.hatch-test.scripts]
@@ -75,7 +76,8 @@ python = ["310", "311", "312", "313", "314"]
 dependencies = ["pyperf==2.6.2"]
 
 [tool.hatch.envs.bench.scripts]
-bench = "rm bench.json; python bench.py -o bench.json"
+# pyperf starts its worker processes without the caller's environment, apart from a few variables and the ones named here.
+bench = "rm bench.json; python bench.py --inherit-environ IRONCORE_ALLOY_DEV_CONSOLE_URL,IRONCORE_ALLOY_DEV_CONSOLE_PUBLIC_KEY -o bench.json"
 stats = "pyperf stats bench.json"
 
 [tool.coverage.run]

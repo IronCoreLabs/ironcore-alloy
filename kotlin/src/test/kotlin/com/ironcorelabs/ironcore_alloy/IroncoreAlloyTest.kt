@@ -73,9 +73,19 @@ class IroncoreAlloyTest {
                         )
         )
     val config = StandaloneConfiguration(standardSecrets, deterministicSecrets, vectorSecrets)
-    val sdk = Standalone(config)
-    val seededSdk = Standalone(StandaloneConfiguration.newSeededForTesting(standardSecrets, deterministicSecrets, vectorSecrets,1))
-    val sdkWithScaling = Standalone(StandaloneConfiguration(standardSecrets, deterministicSecrets, vectorSecretsWithScaling))
+    private val standalones = mutableListOf<Standalone>()
+
+    private fun standalone(config: StandaloneConfiguration): Standalone =
+            Standalone(config, TestSubscription().configuration()).also { standalones += it }
+
+    @AfterTest
+    fun closeStandalones() {
+        standalones.forEach { it.close() }
+    }
+
+    val sdk = standalone(config)
+    val seededSdk = standalone(StandaloneConfiguration.newSeededForTesting(standardSecrets, deterministicSecrets, vectorSecrets,1))
+    val sdkWithScaling = standalone(StandaloneConfiguration(standardSecrets, deterministicSecrets, vectorSecretsWithScaling))
 
     val httpClient = KotlinHttpClient()
     val integrationSdk =
@@ -193,7 +203,7 @@ class IroncoreAlloyTest {
                                 )
                 )
         val config2 = StandaloneConfiguration(standardSecrets, deterministicSecrets, vectorSecrets2)
-        val sdk2 = Standalone(config2)
+        val sdk2 = standalone(config2)
         val ciphertext = listOf(4422816.0f, 15091436.0f, 9409391.0f)
         val iclMetadata =
                 "AAAAAoEACgxFUZiS8PORQubGnk8SIJKbkabplwXSyzEJvXKalrg+Os+OCyDFzMZ2Tf3rei8g".base64ToByteArray()
@@ -221,7 +231,7 @@ class IroncoreAlloyTest {
                     )
             val config3 =
                     StandaloneConfiguration(standardSecrets, deterministicSecrets, vectorSecrets3)
-            val sdk3 = Standalone(config3)
+            val sdk3 = standalone(config3)
             val decrypted = sdk3.vector().decrypt(rotated.successes.get("vector")!!, metadata)
             val expected = listOf(1.0f, 2.0f, 3.0f)
             for (i in 0..(decrypted.plaintextVector.size - 1)) {

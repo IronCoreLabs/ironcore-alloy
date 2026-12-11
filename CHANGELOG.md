@@ -1,13 +1,19 @@
 ## 0.17.0
 
-- Update to uniffi 0.33.0 and uniffi-bindgen-java 0.6.0.
+- Update to uniffi 0.33.0 and uniffi-bindgen-java 0.6.1.
 - Java: a call that returns an error no longer leaks native memory, and an object passed as an argument can no longer be freed by the garbage collector during the call.
 - Python: `from ironcore_alloy import *` now also imports the type aliases, such as `TenantId`, `FieldId` and `PlaintextBytes`.
 - Streaming chunks are no longer copied across the language boundary, or copied again inside Rust to authenticate them.
+- `Standalone` reports usage to the IronCore subscription console: `close()` reports what is pending and stops the background check-in for good, and `flush_usage()` reports and keeps running. Python's `Standalone` is a context manager. In Kotlin and Java `close()` is the one every generated class already has, so `use { }`, try-with-resources and a shutdown hook report too. Rust has `shutdown().await` for callers inside a Tokio runtime.
 - The Python, Java and Kotlin packages now declare their license as `AGPL-3.0-only`, matching the Rust crate. They previously declared AGPL v3 or later.
 
 ### Breaking Changes
 
+- `Standalone` now needs an IronCore subscription. Its constructor takes a `SubscriptionConfiguration` (access key, secret key, cache directory) after the `StandaloneConfiguration`, and returns an error where it could not fail before. AGPL and evaluation use needs keys too. See [Subscription](README.md#subscription) for where they come from and what the SDK sends.
+- A `Standalone` has to outlive its clients. Dropping it, or letting it be garbage collected, closes it, and vector operations on its clients then return `SubscriptionError`. Code that builds a `Standalone` and keeps only `sdk.vector()` has to keep the `Standalone` as well.
+- `AlloyError` has a new `SubscriptionError` variant.
+- Rust: `Standalone::new` has to be called inside a Tokio runtime, or with the new `owned-runtime` cargo feature enabled.
+- The native library in the Python, Kotlin and Java packages is larger: it now carries the subscription client's HTTP and TLS stack.
 - Rust: the minimum supported Rust version is now 1.95.0, the minimum uniffi 0.33 supports.
 - Streaming encryption, and streaming standard decryption, now work in place on the caller's buffer:
   - `encrypt_chunk(chunk)` on `StreamingStandardEncryptor` and `StreamingStandardAttachedEncryptor` encrypts `chunk` in place and returns nothing. Write the new `header()` before the first chunk; `encrypt_chunk` and `finish()` return `InvalidInput` until `header()` has been called. `finish()` returns only the authentication tag.

@@ -3,6 +3,9 @@ doc_comments = true
 
 [bindings.kotlin]
 package_name = "com.ironcorelabs.ironcore_alloy"
+# The generated class has its own `close()`, which drops the `Standalone`.
+exclude = ["Standalone.close"]
 
 [bindings.java]
 package_name = "com.ironcorelabs.ironcore_alloy_java"
+exclude = ["Standalone.close"]

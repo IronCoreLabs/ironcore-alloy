@@ -4,6 +4,7 @@ pub use crate::tenant_security_client::errors::{
 use crate::vector::crypto::{
     DecryptError as VectorDecryptError, EncryptError as VectorEncryptError,
 };
+use ironcore_subscription_client::SubscriptionClientError;
 
 /// Errors related to IronCore Alloy SDK
 #[derive(Debug, uniffi::Error, PartialEq, Eq, Clone)]
@@ -32,6 +33,9 @@ pub enum AlloyError {
         tsp_code: u16,
         msg: String,
     },
+    /// Error starting the background check-ins with the IronCore subscription console, checking in,
+    /// or reporting usage. Also a vector operation on a `Standalone` that has been closed.
+    SubscriptionError { msg: String },
 }
 
 impl std::fmt::Display for AlloyError {
@@ -56,6 +60,14 @@ impl std::fmt::Display for AlloyError {
                 f,
                 "TSP error variant: '{error}', HTTP code: {http_code}, TSP code: {tsp_code}, Message: {msg}"
             ),
+            AlloyError::SubscriptionError { msg } => write!(f, "Subscription error: '{msg}'"),
+        }
+    }
+}
+impl From<SubscriptionClientError> for AlloyError {
+    fn from(value: SubscriptionClientError) -> Self {
+        Self::SubscriptionError {
+            msg: value.to_string(),
         }
     }
 }

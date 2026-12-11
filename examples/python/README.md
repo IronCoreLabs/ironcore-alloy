@@ -15,6 +15,13 @@ hatch shell
 Once the environment is activated, decide if you would like to run the Standalone or SaaS Shield examples and navigate
 to the respective directory. If you choose SaaS Shield, be sure to startup the TSP as described [here](../README.md).
 
+The Standalone examples need a subscription. Export your keys before running them; see [Subscription](../../README.md#subscription) for where they come from.
+
+```bash
+export ICL_ACCESS_KEY=<your access key>
+export ICL_SECRET_KEY=<your secret key>
+```
+
 ## Examples
 
 ### Vector roundtrip

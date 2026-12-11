@@ -15,6 +15,10 @@ docker run -p 6333:6333 -p 6334:6334 \
     qdrant/qdrant
 ```
 
-Then run this main using:
+Then run this main with the keys of your IronCore subscription (see [Subscription](../../README.md#subscription)):
 
-`cargo run`
+```bash
+export ICL_ACCESS_KEY='<your access key>'
+export ICL_SECRET_KEY='<your secret key>'
+cargo run
+```

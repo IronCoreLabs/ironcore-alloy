@@ -4,6 +4,8 @@ import base64
 from sentence_transformers import SentenceTransformer
 import asyncpg
 import json
+import os
+import tempfile
 from pgvector.asyncpg import register_vector
 from urllib.request import urlopen
 
@@ -61,102 +63,108 @@ async def main():
     config = alloy.StandaloneConfiguration(
         standard_secrets, deterministic_secrets, vector_secrets
     )
-    alloy_client = alloy.Standalone(config)
-    metadata = alloy.AlloyMetadata.new_simple("tenant-one")
-    secret_path = "jeopardy"
-    derivation_path = "sentence"
-    print("Transforming questions to vectors and encrypting them...")
-    question_objs = list()
+    subscription = alloy.SubscriptionConfiguration(
+        os.environ["ICL_ACCESS_KEY"],
+        os.environ["ICL_SECRET_KEY"],
+        os.path.join(tempfile.gettempdir(), "ironcore-alloy"),
+    )
+    # Leaving this block reports usage to the subscription console and stops checking in.
+    with alloy.Standalone(config, subscription) as alloy_client:
+        metadata = alloy.AlloyMetadata.new_simple("tenant-one")
+        secret_path = "jeopardy"
+        derivation_path = "sentence"
+        print("Transforming questions to vectors and encrypting them...")
+        question_objs = list()
 
-    for row in data:
-        question_emb = model.encode(row["Question"]).tolist()  # type: ignore
-        # each index and set of vectors is encrypted with different derived keys
-        plaintext_vector = alloy.PlaintextVector(
-            plaintext_vector=question_emb,
-            secret_path=secret_path,
-            derivation_path=derivation_path,
-        )
-        # Some questions contain HTML tags that muddle the results, so we'll skip inserting those ones
-        if "<" in row["Question"]:
-            continue
-        # Encrypt the vector, the question itself, and the round
-        # The round is deterministically encrypted so that we can filter on it later
-        (encrypted_vector, encrypted_question, encrypted_round) = await asyncio.gather(
-            alloy_client.vector().encrypt(plaintext_vector, metadata),
-            alloy_client.standard_attached().encrypt(
-                bytes(row["Question"], "utf-8"), metadata
-            ),
-            alloy_client.deterministic().encrypt(
-                alloy.PlaintextField(
-                    plaintext_field=bytes(row["Round"], "utf-8"),
-                    secret_path=secret_path,
-                    derivation_path=derivation_path,
+        for row in data:
+            question_emb = model.encode(row["Question"]).tolist()  # type: ignore
+            # each index and set of vectors is encrypted with different derived keys
+            plaintext_vector = alloy.PlaintextVector(
+                plaintext_vector=question_emb,
+                secret_path=secret_path,
+                derivation_path=derivation_path,
+            )
+            # Some questions contain HTML tags that muddle the results, so we'll skip inserting those ones
+            if "<" in row["Question"]:
+                continue
+            # Encrypt the vector, the question itself, and the round
+            # The round is deterministically encrypted so that we can filter on it later
+            (encrypted_vector, encrypted_question, encrypted_round) = await asyncio.gather(
+                alloy_client.vector().encrypt(plaintext_vector, metadata),
+                alloy_client.standard_attached().encrypt(
+                    bytes(row["Question"], "utf-8"), metadata
                 ),
-                metadata,
-            ),
+                alloy_client.deterministic().encrypt(
+                    alloy.PlaintextField(
+                        plaintext_field=bytes(row["Round"], "utf-8"),
+                        secret_path=secret_path,
+                        derivation_path=derivation_path,
+                    ),
+                    metadata,
+                ),
+            )
+            question_objs.append(
+                [
+                    base64.b64encode(encrypted_question).decode(),
+                    base64.b64encode(encrypted_round.encrypted_field).decode(),
+                    encrypted_vector.encrypted_vector,
+                ]
+            )
+
+        print(f"Inserting {len(question_objs)} encrypted questions.")
+        await conn.executemany(
+            "INSERT INTO questions (question, round, embedding) VALUES ($1, $2, $3)",
+            question_objs,
         )
-        question_objs.append(
-            [
-                base64.b64encode(encrypted_question).decode(),
-                base64.b64encode(encrypted_round.encrypted_field).decode(),
-                encrypted_vector.encrypted_vector,
-            ]
-        )
 
-    print(f"Inserting {len(question_objs)} encrypted questions.")
-    await conn.executemany(
-        "INSERT INTO questions (question, round, embedding) VALUES ($1, $2, $3)",
-        question_objs,
-    )
+        query = "biology"
+        print(f"\nQuerying database with input: '{query}'")
 
-    query = "biology"
-    print(f"\nQuerying database with input: '{query}'")
-
-    # Create the query embedding
-    query_emb = model.encode(query).tolist()  # type: ignore
-    plaintext_query = alloy.PlaintextVector(
-        plaintext_vector=query_emb,
-        secret_path=secret_path,
-        derivation_path=derivation_path,
-    )
-    # `generate_query_vectors` returns a list because the secret involved may be in rotation. In that case you should
-    # search for both resulting vectors.
-    query_vector = (
-        await alloy_client.vector().generate_query_vectors(
-            {"vec_1": plaintext_query}, metadata
-        )
-    )["vec_1"][0].encrypted_vector
-
-    response = await conn.fetch(
-        "SELECT (question, round, 1 - (embedding <=> $1)) FROM questions ORDER BY embedding <=> $1 LIMIT 5",
-        query_vector,
-    )
-    await display_results(
-        response, alloy_client, metadata, secret_path, derivation_path
-    )
-
-    print("\nQuerying again, this time only for Double Jeopardy questions.")
-    # Now we'll query a second time, only returning answers from the Double Jeopardy round
-    round_filter = await alloy_client.deterministic().encrypt(
-        alloy.PlaintextField(
-            plaintext_field=bytes("Double Jeopardy!", "utf-8"),
+        # Create the query embedding
+        query_emb = model.encode(query).tolist()  # type: ignore
+        plaintext_query = alloy.PlaintextVector(
+            plaintext_vector=query_emb,
             secret_path=secret_path,
             derivation_path=derivation_path,
-        ),
-        metadata,
-    )
-    encoded_round_filter = base64.b64encode(round_filter.encrypted_field).decode()
-    response = await conn.fetch(
-        "SELECT (question, round, 1 - (embedding <=> $1)) FROM questions WHERE round = $2 ORDER BY embedding <=> $1 LIMIT 5",
-        query_vector,
-        encoded_round_filter,
-    )
-    await display_results(
-        response, alloy_client, metadata, secret_path, derivation_path
-    )
+        )
+        # `generate_query_vectors` returns a list because the secret involved may be in rotation. In that case you should
+        # search for both resulting vectors.
+        query_vector = (
+            await alloy_client.vector().generate_query_vectors(
+                {"vec_1": plaintext_query}, metadata
+            )
+        )["vec_1"][0].encrypted_vector
 
-    # Close the connection.
-    await conn.close()
+        response = await conn.fetch(
+            "SELECT (question, round, 1 - (embedding <=> $1)) FROM questions ORDER BY embedding <=> $1 LIMIT 5",
+            query_vector,
+        )
+        await display_results(
+            response, alloy_client, metadata, secret_path, derivation_path
+        )
+
+        print("\nQuerying again, this time only for Double Jeopardy questions.")
+        # Now we'll query a second time, only returning answers from the Double Jeopardy round
+        round_filter = await alloy_client.deterministic().encrypt(
+            alloy.PlaintextField(
+                plaintext_field=bytes("Double Jeopardy!", "utf-8"),
+                secret_path=secret_path,
+                derivation_path=derivation_path,
+            ),
+            metadata,
+        )
+        encoded_round_filter = base64.b64encode(round_filter.encrypted_field).decode()
+        response = await conn.fetch(
+            "SELECT (question, round, 1 - (embedding <=> $1)) FROM questions WHERE round = $2 ORDER BY embedding <=> $1 LIMIT 5",
+            query_vector,
+            encoded_round_filter,
+        )
+        await display_results(
+            response, alloy_client, metadata, secret_path, derivation_path
+        )
+
+        # Close the connection.
+        await conn.close()
 
 
 if __name__ == "__main__":
