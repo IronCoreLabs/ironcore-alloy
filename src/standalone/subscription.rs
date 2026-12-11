@@ -13,6 +13,14 @@ const CONSOLE_URL_VAR: &str = "IRONCORE_ALLOY_DEV_CONSOLE_URL";
 #[cfg(feature = "dev-subscription")]
 const PUBLIC_KEY_VAR: &str = "IRONCORE_ALLOY_DEV_CONSOLE_PUBLIC_KEY";
 
+/// The environment that points a `dev-subscription` build at the console at `url`. `public_keys`
+/// is that console's lease signing keys, newest first, as comma-separated
+/// `[<alg>:]<base64url key>`.
+#[cfg(feature = "dev-subscription")]
+pub fn dev_console_env(url: String, public_keys: String) -> [(&'static str, String); 2] {
+    [(CONSOLE_URL_VAR, url), (PUBLIC_KEY_VAR, public_keys)]
+}
+
 /// Usage past a `hard` cap runs until the first check-in after the console has received it: up to
 /// this interval plus the client's reporting lag of up to 5 minutes.
 const CHECKIN_INTERVAL_HOURS: u64 = 1;
@@ -53,7 +61,7 @@ impl Console {
         let public_keys =
             std::env::var(PUBLIC_KEY_VAR).map_err(|_| AlloyError::InvalidConfiguration {
                 msg: format!(
-                    "This is a `dev-subscription` build of ironcore-alloy, which needs {PUBLIC_KEY_VAR} set to the lease signing keys of the subscription console it should trust. To run against the mock console: `cargo run -p mock-console -- <command>`."
+                    "This is a `dev-subscription` build of ironcore-alloy, which needs {PUBLIC_KEY_VAR} set to the lease signing keys of the subscription console it should trust. To run against the mock console: `cargo run --example mock-console -- <command>`."
                 ),
             })?;
         let url =
@@ -242,8 +250,8 @@ pub(crate) mod test_support {
     use super::*;
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use ironcore_subscription_client::{ACCESS_KEY_PREFIX, SECRET_KEY_PREFIX};
-    use mock_console::{AccessKey, Activity, MockConsole};
     use std::sync::LazyLock;
+    use subscription_console_mock::{AccessKey, Activity, MockConsole};
 
     static CONSOLE: LazyLock<MockConsole> =
         LazyLock::new(|| MockConsole::start().expect("the mock console binds a loopback port"));
@@ -321,10 +329,10 @@ mod tests {
     use crate::vector::{PlaintextVector, VectorOps};
     use crate::{AlloyMetadata, DerivationPath, Secret, SecretPath, Standalone, TenantId};
     use futures::executor::block_on;
-    use ironcore_subscription_client::CounterName;
     use std::collections::HashMap;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
+    use subscription_console_mock::CounterName;
 
     fn counter() -> CounterName {
         CounterName::from("operations")

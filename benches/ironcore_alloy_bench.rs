@@ -60,13 +60,13 @@ fn benches(c: &mut Criterion) {
     let mut secret_key = [0u8; 32];
     rng.fill_bytes(&mut secret_key);
     let subscription = SubscriptionConfiguration::new(
-        mock_console::AccessKey::random().to_string(),
+        subscription_console_mock::AccessKey::random().to_string(),
         format!("sk_{}", URL_SAFE_NO_PAD.encode(secret_key)),
         cache_dir.path().to_string_lossy().into_owned(),
     )
     .unwrap();
     let sdk = Standalone::new(&config, &subscription)
-        .expect("run under the mock console: `cargo run -p mock-console -- cargo bench`");
+        .expect("run under the mock console: `cargo run --example mock-console -- cargo bench`");
     let metadata = AlloyMetadata::new_simple(TenantId("tenant".to_string()));
 
     let range = Uniform::new(-1.0, 1.0).unwrap();

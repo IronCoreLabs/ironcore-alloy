@@ -2,7 +2,7 @@ from ironcore_alloy import *
 import time, random, string, asyncio, statistics, secrets, tempfile
 import pyperf
 
-# Run this benchmark with `cargo run -p mock-console -- hatch run bench:bench`
+# Run this benchmark with `cargo run --example mock-console -- hatch run bench:bench`
 # Review stats with `hatch run bench:stats`
 
 

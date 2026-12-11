@@ -29,11 +29,14 @@ mod test {
         crate::common::clean_generated_dir(&main_src_path.join("com/ironcorelabs/ironcore_alloy"))?;
         // generate the bindings to go with the just compiled binary
         generate_kotlin_bindings(dynamic_library_paths[0].clone(), main_src_path)?;
-        let console = mock_console::MockConsole::start()?;
+        let console = subscription_console_mock::MockConsole::start()?;
         // run the test command and print the output as though it were our output
         let mut handle = std::process::Command::new("./gradlew")
             .args(["test"])
-            .envs(console.env())
+            .envs(ironcore_alloy::standalone::dev_console_env(
+                console.url(),
+                console.public_key(),
+            ))
             .current_dir(kotlin_dir)
             .spawn()
             .unwrap();

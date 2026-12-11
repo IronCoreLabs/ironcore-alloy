@@ -5,7 +5,7 @@ To build and run the benchmark, just execute the following commands from this di
 
 ```
 docker compose up -d
-cargo run -p mock-console -- cargo bench
+cargo run --example mock-console -- cargo bench
 ```
 
 `mock-console` stands in for the IronCore subscription console that `Standalone` checks in with, and runs `cargo bench` pointed at it.
@@ -13,7 +13,7 @@ cargo run -p mock-console -- cargo bench
 If you'd like to only run the benchmarks for standalone mode, which do not require a TSP, you can execute them by running:
 
 ```bash
-cargo run -p mock-console -- cargo bench -- "^Standalone.*"
+cargo run --example mock-console -- cargo bench -- "^Standalone.*"
 ```
 
 ## Tenant Security Proxy

@@ -35,11 +35,11 @@ Ensure the library and source have been created, typically done by running `carg
 
 The tests construct `Standalone` SDKs, which check in with a subscription console. Run them under the mock console:
 
-`cargo run -p mock-console -- ./gradlew test`
+`cargo run --example mock-console -- ./gradlew test`
 
 ## Benchmarking
 
-You can run the benchmarks `cargo run -p mock-console -- ./gradlew bench`.
+You can run the benchmarks `cargo run --example mock-console -- ./gradlew bench`.
 
 More information about the benchmarks is in its [README](./benchmarks/src/README.md).
 

@@ -5,14 +5,14 @@ To build and run the benchmark, just execute the following commands from the `ko
 
 ```
 docker compose up -d
-cargo run -p mock-console -- ./gradlew bench
+cargo run --example mock-console -- ./gradlew bench
 ```
 
 **Prerequisites:** Run `cargo t` from the project root first to generate the Kotlin bindings. This cleans stale generated files and produces fresh bindings.
 
 ## Subscription Console
 
-The `Standalone` benchmarks construct their SDK with made-up subscription credentials, so they run under the mock subscription console from the `mock-console` package at the repository root. `cargo run -p mock-console -- <command>` starts the mock and runs the command with `IRONCORE_ALLOY_DEV_CONSOLE_URL` and `IRONCORE_ALLOY_DEV_CONSOLE_PUBLIC_KEY` pointing at it.
+The `Standalone` benchmarks construct their SDK with made-up subscription credentials, so they run under a mock of the subscription console. `cargo run --example mock-console -- <command>` starts the mock and runs the command with `IRONCORE_ALLOY_DEV_CONSOLE_URL` and `IRONCORE_ALLOY_DEV_CONSOLE_PUBLIC_KEY` pointing at it.
 
 ## Tenant Security Proxy
 

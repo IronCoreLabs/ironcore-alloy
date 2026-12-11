@@ -52,7 +52,7 @@ jobs:
           --language kotlin --out-dir kotlin --no-format
         working-directory: kotlin/src/main
       - name: Run Kotlin tests
-        run: cargo run -p mock-console -- ../.github/scripts/gradlew-with-retry.sh test
+        run: cargo run --example mock-console -- ../.github/scripts/gradlew-with-retry.sh test
         working-directory: kotlin
 
   java-test:
@@ -84,7 +84,7 @@ jobs:
           --out-dir java
         working-directory: java/src/main
       - name: Run Java tests
-        run: cargo run -p mock-console -- ../.github/scripts/gradlew-with-retry.sh test
+        run: cargo run --example mock-console -- ../.github/scripts/gradlew-with-retry.sh test
         working-directory: java
 
   python-test:
@@ -116,7 +116,7 @@ jobs:
         # The arm machines have a permissions error if we don't use sudo
         run: sudo pipx install hatch
       - name: Run Python tests
-        run: cargo run -p mock-console -- hatch test --all -- -s
+        run: cargo run --example mock-console -- hatch test --all -- -s
         working-directory: python/ironcore-alloy
       - name: Upload generated Python bindings
         if: matrix.runs-on == 'ubuntu-24.04'
@@ -162,7 +162,7 @@ jobs:
           export ICL_SECRET_KEY="sk_$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=')"
           for example in "${examples[@]}"; do
             echo "::group::$example"
-            cargo run -q -p mock-console -- python3 "$example"
+            cargo run -q --example mock-console -- python3 "$example"
             echo "::endgroup::"
           done
 

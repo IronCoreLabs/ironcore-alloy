@@ -241,6 +241,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "31b698c5f9a010f6573133b09e0de5408834d0c82f8d7475a89fc1867a71cd90"
 dependencies = [
  "axum-core",
+ "axum-macros",
  "bytes",
  "form_urlencoded",
  "futures-util",
@@ -284,6 +285,17 @@ dependencies = [
  "tower-layer",
  "tower-service",
  "tracing",
+]
+
+[[package]]
+name = "axum-macros"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7aa268c23bfbbd2c4363b9cd302a4f504fb2a9dfe7e3451d66f35dd392e20aca"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1420,7 +1432,6 @@ dependencies = [
  "itertools 0.15.0",
  "lazy_static",
  "libc",
- "mock-console",
  "ndarray",
  "once_cell",
  "proptest",
@@ -1435,6 +1446,7 @@ dependencies = [
  "rstest",
  "serde",
  "serde_json",
+ "subscription-console-mock",
  "subtle",
  "tempfile",
  "thiserror 2.0.21",
@@ -1466,7 +1478,7 @@ dependencies = [
 [[package]]
 name = "ironcore-subscription-client"
 version = "0.10.2-pre.1"
-source = "git+ssh://git@github.com/IronCoreLabs/subscription-console.git?branch=151-subscription-client-crate#bcd43a0efe2f1e9bf6ce87e23f29be2ce1ba3726"
+source = "git+ssh://git@github.com/IronCoreLabs/subscription-console.git?branch=mock-console-crate#a5740187049692639524df70ec7f4f77cc0b83ab"
 dependencies = [
  "aes-gcm",
  "aws-lc-rs",
@@ -1686,21 +1698,6 @@ dependencies = [
  "libc",
  "wasi",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "mock-console"
-version = "0.0.0"
-dependencies = [
- "axum",
- "base64 0.23.1",
- "chrono",
- "ed25519-dalek",
- "ironcore-subscription-client",
- "serde",
- "serde_json",
- "tokio",
- "uuid",
 ]
 
 [[package]]
@@ -2738,6 +2735,22 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "subscription-console-mock"
+version = "0.10.2-pre.1"
+source = "git+ssh://git@github.com/IronCoreLabs/subscription-console.git?branch=mock-console-crate#a5740187049692639524df70ec7f4f77cc0b83ab"
+dependencies = [
+ "axum",
+ "base64 0.23.1",
+ "chrono",
+ "ed25519-dalek",
+ "ironcore-subscription-client",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

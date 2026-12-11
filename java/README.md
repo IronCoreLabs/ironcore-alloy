@@ -35,7 +35,7 @@ Ensure the library and source have been created, typically done by running `carg
 
 The tests need a subscription console. `mock-console` starts a local stand-in and runs the command it is given against it:
 
-`cargo run -p mock-console -- ./gradlew test`
+`cargo run --example mock-console -- ./gradlew test`
 
 ## Benchmarking
 

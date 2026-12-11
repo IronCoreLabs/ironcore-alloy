@@ -8,11 +8,12 @@ use ironcore_alloy::standalone::config::{
     RotatableSecret, StandaloneConfiguration, StandaloneSecret, StandardSecrets,
     SubscriptionConfiguration, VectorSecret,
 };
+use ironcore_alloy::standalone::dev_console_env;
 use ironcore_alloy::vector::{PlaintextVector, VectorOps};
 use ironcore_alloy::{AlloyMetadata, DerivationPath, Secret, SecretPath, Standalone, TenantId};
-use mock_console::{AccessKey, MockConsole};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use subscription_console_mock::{AccessKey, MockConsole};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -130,7 +131,7 @@ async fn encrypt_a_vector(standalone: &Standalone) {
 #[test]
 fn forked_child_checks_in_once_it_runs_a_vector_operation_and_closes_at_once_before_that() {
     let console = MockConsole::start().unwrap();
-    for (name, value) in console.env() {
+    for (name, value) in dev_console_env(console.url(), console.public_key()) {
         // SAFETY: the only other threads are the test harness's and the mock console's, and
         // neither reads the environment.
         unsafe { std::env::set_var(name, value) };
