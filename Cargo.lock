@@ -1478,7 +1478,7 @@ dependencies = [
 [[package]]
 name = "ironcore-subscription-client"
 version = "0.10.2-pre.1"
-source = "git+ssh://git@github.com/IronCoreLabs/subscription-console.git?branch=mock-console-crate#a5740187049692639524df70ec7f4f77cc0b83ab"
+source = "git+ssh://git@github.com/IronCoreLabs/subscription-console.git?branch=151-subscription-client-crate#31969541c0ee39cfacb7e98f573eecebaa9f1e98"
 dependencies = [
  "aes-gcm",
  "aws-lc-rs",
@@ -2740,7 +2740,7 @@ dependencies = [
 [[package]]
 name = "subscription-console-mock"
 version = "0.10.2-pre.1"
-source = "git+ssh://git@github.com/IronCoreLabs/subscription-console.git?branch=mock-console-crate#a5740187049692639524df70ec7f4f77cc0b83ab"
+source = "git+ssh://git@github.com/IronCoreLabs/subscription-console.git?branch=151-subscription-client-crate#31969541c0ee39cfacb7e98f573eecebaa9f1e98"
 dependencies = [
  "axum",
  "base64 0.23.1",
