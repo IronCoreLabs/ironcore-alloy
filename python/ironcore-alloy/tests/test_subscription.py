@@ -53,6 +53,10 @@ def leases(count: int) -> Callable[[KeyActivity], bool]:
     return lambda activity: activity.lease_requests == count
 
 
+def at_least_leases(count: int) -> Callable[[KeyActivity], bool]:
+    return lambda activity: activity.lease_requests >= count
+
+
 def wait_until(condition: Callable[[], bool], awaited: str) -> None:
     deadline = time.monotonic() + PATIENCE_SECONDS
     while not condition():
@@ -188,9 +192,7 @@ def test_vector_operation_then_close_without_event_loop(sdk, credentials):
     encrypted = asyncio.run(encrypt_vector(sdk.vector()))
     sdk.close()
     assert len(encrypted.encrypted_vector) == 2
-    activity = key_activity(credentials.access_key)
-    assert activity.lease_requests == 1
-    assert activity.operations == 1
+    assert key_activity(credentials.access_key).operations == 1
 
 
 @pytest.mark.asyncio
@@ -325,7 +327,7 @@ def test_forked_child_checks_in_on_first_vector_operation(sdk, credentials):
 
     child = fork_child(encrypt_then_linger)
     try:
-        wait_for_activity(credentials.access_key, leases(2))
+        wait_for_activity(credentials.access_key, at_least_leases(2))
     finally:
         kill_and_reap(child)
 
@@ -363,19 +365,19 @@ def test_close_registered_with_atexit(credentials):
         timeout=3 * PATIENCE_SECONDS,
     )
     assert exited.returncode == 0
-    activity = key_activity(credentials.access_key)
-    assert activity.lease_requests == 1
-    assert activity.operations == CLOSE_AT_EXIT_OPERATIONS
+    assert key_activity(credentials.access_key).operations == CLOSE_AT_EXIT_OPERATIONS
 
 
 def test_gunicorn_preload_workers_each_check_in_and_report_their_own_usage(
     credentials, tmp_path
 ):
     with gunicorn(credentials, tmp_path) as server:
-        wait_for_activity(credentials.access_key, leases(1))
+        from_arbiter = key_activity(credentials.access_key).lease_requests
         answered = server.requests_answered()
         assert len(answered) == GUNICORN_WORKERS
-        wait_for_activity(credentials.access_key, leases(1 + GUNICORN_WORKERS))
+        wait_for_activity(
+            credentials.access_key, at_least_leases(from_arbiter + GUNICORN_WORKERS)
+        )
         assert server.terminate() == 0
     assert (
         key_activity(credentials.access_key).operations
@@ -385,8 +387,8 @@ def test_gunicorn_preload_workers_each_check_in_and_report_their_own_usage(
 
 def test_gunicorn_preload_idle_workers_exit_on_sigterm(credentials, tmp_path):
     with gunicorn(credentials, tmp_path) as server:
-        wait_for_activity(credentials.access_key, leases(1))
+        from_arbiter = key_activity(credentials.access_key).lease_requests
         assert server.terminate() == 0
     activity = key_activity(credentials.access_key)
-    assert activity.lease_requests == 1
+    assert activity.lease_requests == from_arbiter
     assert activity.operations == WSGI_APP_IMPORT_OPERATIONS

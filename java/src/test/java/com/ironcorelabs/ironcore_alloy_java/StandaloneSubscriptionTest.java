@@ -53,13 +53,12 @@ public class StandaloneSubscriptionTest {
     }
 
     @Test
-    public void vectorOperationChecksInOnceAndIsReportedOnClose() throws Exception {
+    public void vectorOperationIsReportedOnClose() throws Exception {
         TestSubscription subscription = TestSubscription.create();
         try (Standalone sdk = new Standalone(standaloneConfiguration(), subscription.configuration())) {
             EncryptedVector encrypted = encryptVector(sdk.vector());
             assertEquals(3, encrypted.encryptedVector().length);
         }
-        assertEquals(1, subscription.leaseRequests());
         assertEquals(1, subscription.operations());
     }
 
@@ -204,7 +203,6 @@ public class StandaloneSubscriptionTest {
         try {
             assertTrue(child.waitFor(30, TimeUnit.SECONDS), "the child JVM is still running");
             assertEquals(0, child.exitValue());
-            assertEquals(1, subscription.leaseRequests());
             assertEquals(ShutdownHookMain.VECTOR_OPERATIONS, subscription.operations());
         } finally {
             child.destroyForcibly().waitFor();

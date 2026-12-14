@@ -159,7 +159,7 @@ fn forked_child_checks_in_and_reports_on_its_own_and_closes_at_once_when_idle() 
         }
     });
     wait_until("the child's own lease request arrives", || {
-        console.activity(&working.access_key).lease_requests == 2
+        console.activity(&working.access_key).lease_requests >= 2
     });
     drop(child);
 

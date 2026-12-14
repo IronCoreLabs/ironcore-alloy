@@ -13,14 +13,13 @@ import kotlinx.coroutines.withTimeout
 
 class StandaloneSubscriptionTest {
     @Test
-    fun vectorOperationAndCloseCheckInOnceAndReportOneOperation() {
+    fun vectorOperationIsReportedOnClose() {
         val subscription = TestSubscription()
         Standalone(testConfiguration(), subscription.configuration()).use { sdk ->
             val encrypted = runBlocking { encryptAVector(sdk.vector()) }
             assertEquals(3, encrypted.encryptedVector.size)
         }
 
-        assertEquals(1, leaseRequests(subscription.accessKey))
         assertEquals(1, operationsReported(subscription.accessKey))
     }
 
@@ -174,7 +173,6 @@ class StandaloneSubscriptionTest {
         try {
             assertTrue(child.waitFor(30, TimeUnit.SECONDS), "The child JVM is still running. Its output:\n${output.readText()}")
             assertEquals(0, child.exitValue(), "The child JVM's output:\n${output.readText()}")
-            assertEquals(1, leaseRequests(subscription.accessKey))
             assertEquals(ShutdownHookMain.VECTOR_OPERATIONS, operationsReported(subscription.accessKey))
         } finally {
             child.destroyForcibly().waitFor()

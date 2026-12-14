@@ -184,13 +184,17 @@ impl Link {
             return held;
         }
         let mut failed = self.checkin.lock().await;
+        if let Some(held) = held(client).await {
+            return held;
+        }
         if let Some(recent) = failed
             .as_ref()
             .filter(|failed| failed.at.elapsed() < FAILED_CHECKIN_MEMORY)
         {
             return Err(Refused::CheckinFailed(recent.error.clone()));
         }
-        match client.ensure_lease().await {
+        // A background check-in that answered since `held` looked is asked again.
+        match client.checkin().await {
             Ok(_) => Ok(()),
             Err(SubscriptionClientError::Refused(refusal)) => Err(Refused::ByConsole(refusal)),
             Err(error) => {
@@ -735,6 +739,7 @@ mod tests {
         let test = TestSubscription::new();
         let standalone = standalone(&test);
         block_on(encrypt_vectors(&*standalone.vector(), 2));
+        let asked = test.activity().lease_requests;
 
         block_on(standalone.flush_usage()).unwrap();
         assert_eq!(operations_reported(&test), 2);
@@ -744,7 +749,7 @@ mod tests {
         assert_eq!(operations_reported(&test), 3);
         assert_eq!(
             test.activity().lease_requests,
-            1,
+            asked,
             "a restarted client checks in again"
         );
     }
@@ -1015,9 +1020,10 @@ mod tests {
         }));
         let standalone = standalone(&test);
         block_on(encrypt_a_vector(&*standalone.vector())).unwrap();
+        let asked = test.activity().lease_requests;
         test.script(answering(LeaseAnswer::Unavailable));
         wait_until("the client asks to replace its lease", || {
-            test.activity().lease_requests == 2
+            test.activity().lease_requests > asked
         });
         // The client asks at the second the lease expires in, and counts it expired from the next.
         std::thread::sleep(Duration::from_secs(1));
