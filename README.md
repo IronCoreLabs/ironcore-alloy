@@ -46,6 +46,12 @@ Across all languages:
 
 Constructing `Standalone` never waits on the network. In the background the SDK checks in with the IronCore subscription console at `https://subscription.ironcorelabs.com`, once when it starts and then hourly, and reports usage there. The cache directory holds the encrypted lease from the last check-in and any usage not yet reported. Several processes can share one directory.
 
+The subscription covers vector operations, as the Cloaked AI product. Each vector encrypted or decrypted counts as one operation, and so does each plaintext vector passed to query generation. A batch counts the vectors that succeeded. `rotate_vectors` is not counted, and standard, standard-attached and deterministic operations are neither counted nor refused.
+
+Vector encryption, decryption and query generation need a lease from a check-in. With no lease cached, the first one waits for the first check-in, for up to 30 seconds. After that they do not wait on the network. While the console cannot be reached they keep running until the held lease expires and for 48 hours after that.
+
+They fail with `SubscriptionRefused` when the console refused the last check-in, or when no lease is held and a check-in fails. The error carries the product, a message and a `reason`. The console's refusals are `AccessKeyRevoked`, `AccessKeyExpired`, `ProductNotAllowed`, `NoActiveSubscription` and `UsageCapReached`, and `CheckinFailed` means no lease could be fetched. After a refusal the SDK checks in again after 5 minutes and then at growing intervals up to an hour, and vector operations run again once a check-in succeeds. After a failed check-in they fail at once for 30 seconds, and then the next one tries again.
+
 Close the `Standalone` before the process exits so that usage it has not reported yet is sent:
 
 | Language | Report and stop | Report and keep running |

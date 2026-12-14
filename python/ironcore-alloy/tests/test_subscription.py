@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -13,17 +14,29 @@ from typing import Callable, Iterator
 
 import pytest
 
-from ironcore_alloy import AlloyError, Standalone
+from ironcore_alloy import (
+    AlloyError,
+    EncryptedVector,
+    Standalone,
+    SubscriptionProduct,
+    SubscriptionRefusalReason,
+)
 
+from .close_at_exit import VECTOR_OPERATIONS as CLOSE_AT_EXIT_OPERATIONS
 from .gunicorn_conf import WORKER_READY_DIR_VAR
 from .subscription_helpers import (
+    TENANT_METADATA,
     AccessKey,
     Credentials,
     KeyActivity,
+    LeaseScript,
     SecretKey,
     encrypt_vector,
+    encrypt_vectors,
     http_get,
     key_activity,
+    plaintext_vector,
+    script_leases,
     standalone_configuration,
     wait_for_activity,
 )
@@ -31,6 +44,8 @@ from .subscription_helpers import (
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 PATIENCE_SECONDS = 10
 GUNICORN_WORKERS = 2
+WSGI_APP_IMPORT_OPERATIONS = 1
+LEASE_DELAY_MS = 1000
 FORK_WITH_THREADS_WARNING = "ignore:This process .* is multi-threaded:DeprecationWarning"
 
 
@@ -85,21 +100,21 @@ class Gunicorn:
     process: subprocess.Popen
     port: int
 
-    def worker_pids(self) -> set[int]:
-        """Requests until every worker has answered."""
+    def requests_answered(self) -> Counter[int]:
+        """Requests until every worker has answered. Maps each worker's pid to the requests it answered."""
         url = f"http://127.0.0.1:{self.port}/"
-        pids: set[int] = set()
+        answered: Counter[int] = Counter()
         deadline = time.monotonic() + PATIENCE_SECONDS
         # Concurrent requests leave one for each worker while the other is busy.
         with ThreadPoolExecutor(max_workers=2 * GUNICORN_WORKERS) as pool:
-            while len(pids) < GUNICORN_WORKERS:
-                assert time.monotonic() < deadline, f"only workers {pids} answered"
-                pids.update(
+            while len(answered) < GUNICORN_WORKERS:
+                assert time.monotonic() < deadline, f"only workers {answered} answered"
+                answered.update(
                     pool.map(
                         lambda _: int(http_get(url)), range(2 * GUNICORN_WORKERS)
                     )
                 )
-        return pids
+        return answered
 
     def terminate(self) -> int:
         self.process.send_signal(signal.SIGTERM)
@@ -171,10 +186,92 @@ def sdk(credentials) -> Iterator[Standalone]:
 
 def test_vector_operation_then_close_without_event_loop(sdk, credentials):
     encrypted = asyncio.run(encrypt_vector(sdk.vector()))
-    wait_for_activity(credentials.access_key, leases(1))
     sdk.close()
     assert len(encrypted.encrypted_vector) == 2
+    activity = key_activity(credentials.access_key)
+    assert activity.lease_requests == 1
+    assert activity.operations == 1
+
+
+@pytest.mark.asyncio
+async def test_usage_counts_successful_vector_operations(sdk, credentials):
+    vector_client = sdk.vector()
+    encrypted = await encrypt_vector(vector_client)
+    encrypted_batch = await vector_client.encrypt_batch(
+        {
+            "first": plaintext_vector(),
+            "second": plaintext_vector(),
+            "unconfigured": plaintext_vector("unconfigured"),
+        },
+        TENANT_METADATA,
+    )
+    assert encrypted_batch.successes.keys() == {"first", "second"}
+    await vector_client.decrypt(encrypted, TENANT_METADATA)
+    decrypted_batch = await vector_client.decrypt_batch(
+        {
+            **encrypted_batch.successes,
+            "undecryptable": EncryptedVector(
+                encrypted_vector=encrypted.encrypted_vector,
+                secret_path=encrypted.secret_path,
+                derivation_path=encrypted.derivation_path,
+                paired_icl_info=b"",
+            ),
+        },
+        TENANT_METADATA,
+    )
+    assert decrypted_batch.successes.keys() == {"first", "second"}
+    queries = await vector_client.generate_query_vectors(
+        {"first": plaintext_vector(), "second": plaintext_vector()}, TENANT_METADATA
+    )
+    assert {query_id: len(query) for query_id, query in queries.items()} == {
+        "first": 2,
+        "second": 2,
+    }
+    rotated = await vector_client.rotate_vectors(
+        {"first": encrypted}, TENANT_METADATA, "other-tenant"
+    )
+    assert rotated.successes.keys() == {"first"}
+    sdk.close()
+    assert key_activity(credentials.access_key).operations == 8
+
+
+def test_vector_operation_waits_for_the_first_lease(credentials):
+    script_leases(credentials.access_key, LeaseScript.delayed(LEASE_DELAY_MS))
+    before_construction = time.monotonic()
+    with Standalone(standalone_configuration(), credentials.configuration()) as sdk:
+        encrypted = asyncio.run(encrypt_vector(sdk.vector()))
+        waited = time.monotonic() - before_construction
+    assert len(encrypted.encrypted_vector) == 2
+    assert waited >= LEASE_DELAY_MS / 1000
     assert key_activity(credentials.access_key).lease_requests == 1
+
+
+@pytest.mark.asyncio
+async def test_vector_operation_cancelled_while_waiting_for_the_first_lease(
+    credentials,
+):
+    script_leases(credentials.access_key, LeaseScript.delayed(LEASE_DELAY_MS))
+    with Standalone(standalone_configuration(), credentials.configuration()) as sdk:
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(encrypt_vector(sdk.vector()), timeout=0.2)
+        encrypted = await encrypt_vector(sdk.vector())
+    assert len(encrypted.encrypted_vector) == 2
+    assert key_activity(credentials.access_key).lease_requests == 1
+
+
+@pytest.mark.asyncio
+async def test_refused_subscription_fails_vector_operations_only(credentials):
+    script_leases(credentials.access_key, LeaseScript.no_active_subscription())
+    with Standalone(standalone_configuration(), credentials.configuration()) as sdk:
+        with pytest.raises(AlloyError.SubscriptionRefused) as refused:
+            await encrypt_vector(sdk.vector())
+        encrypted = await sdk.standard().encrypt(
+            {"field": b"plaintext"}, TENANT_METADATA
+        )
+    assert refused.value.product == SubscriptionProduct.CLOAKED_AI
+    assert refused.value.reason == SubscriptionRefusalReason.NO_ACTIVE_SUBSCRIPTION
+    assert encrypted.document.keys() == {"field"}
+    assert key_activity(credentials.access_key).operations == 0
 
 
 @pytest.mark.asyncio
@@ -243,6 +340,21 @@ def test_close_in_forked_child_without_vector_operation_sends_nothing(
     assert key_activity(credentials.access_key).lease_requests == 1
 
 
+@pytest.mark.filterwarnings(FORK_WITH_THREADS_WARNING)
+def test_forked_child_reports_only_its_own_operations(sdk, credentials):
+    asyncio.run(encrypt_vectors(sdk.vector(), 2))
+
+    def encrypt_then_close():
+        asyncio.run(encrypt_vectors(sdk.vector(), 3))
+        sdk.close()
+
+    child = fork_child(encrypt_then_close)
+    assert exit_code(child) == 0
+    assert key_activity(credentials.access_key).operations == 3
+    sdk.close()
+    assert key_activity(credentials.access_key).operations == 5
+
+
 def test_close_registered_with_atexit(credentials):
     exited = subprocess.run(
         [sys.executable, "-m", "tests.close_at_exit"],
@@ -251,19 +363,30 @@ def test_close_registered_with_atexit(credentials):
         timeout=3 * PATIENCE_SECONDS,
     )
     assert exited.returncode == 0
-    assert key_activity(credentials.access_key).lease_requests == 1
+    activity = key_activity(credentials.access_key)
+    assert activity.lease_requests == 1
+    assert activity.operations == CLOSE_AT_EXIT_OPERATIONS
 
 
-def test_gunicorn_preload_workers_each_check_in(credentials, tmp_path):
+def test_gunicorn_preload_workers_each_check_in_and_report_their_own_usage(
+    credentials, tmp_path
+):
     with gunicorn(credentials, tmp_path) as server:
         wait_for_activity(credentials.access_key, leases(1))
-        assert len(server.worker_pids()) == GUNICORN_WORKERS
+        answered = server.requests_answered()
+        assert len(answered) == GUNICORN_WORKERS
         wait_for_activity(credentials.access_key, leases(1 + GUNICORN_WORKERS))
         assert server.terminate() == 0
+    assert (
+        key_activity(credentials.access_key).operations
+        == WSGI_APP_IMPORT_OPERATIONS + answered.total()
+    )
 
 
 def test_gunicorn_preload_idle_workers_exit_on_sigterm(credentials, tmp_path):
     with gunicorn(credentials, tmp_path) as server:
         wait_for_activity(credentials.access_key, leases(1))
         assert server.terminate() == 0
-    assert key_activity(credentials.access_key).lease_requests == 1
+    activity = key_activity(credentials.access_key)
+    assert activity.lease_requests == 1
+    assert activity.operations == WSGI_APP_IMPORT_OPERATIONS

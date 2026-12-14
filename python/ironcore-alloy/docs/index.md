@@ -42,3 +42,5 @@ atexit.register(sdk.close)
 `await sdk.flush_usage()` reports usage and keeps the check-in running.
 
 Closing is final: vector operations on the SDK's clients raise `AlloyError.SubscriptionError` afterwards. A `Standalone` nothing references is closed when it is collected, so keep it referenced for as long as its clients are in use.
+
+Vector encryption, decryption and query generation raise `AlloyError.SubscriptionRefused` when the subscription does not allow them. [Subscription](https://github.com/IronCoreLabs/ironcore-alloy/blob/main/README.md#subscription) says when, and what counts as usage.

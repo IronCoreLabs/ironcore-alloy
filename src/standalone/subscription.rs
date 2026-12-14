@@ -1,11 +1,12 @@
 use super::config::SubscriptionConfiguration;
-use crate::errors::AlloyError;
+use crate::errors::{AlloyError, SubscriptionProduct, SubscriptionRefusalReason};
 use ironcore_subscription_client::{
-    CheckinConfig, Product, SubscriptionClient, SubscriptionClientError,
+    CheckinConfig, LeaseStatus, Product, Refusal, SubscriptionClient, SubscriptionClientError,
 };
 use once_cell::race::OnceBox;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 const PRODUCTION_CONSOLE_URL: &str = "https://subscription.ironcorelabs.com";
 #[cfg(feature = "dev-subscription")]
@@ -28,8 +29,15 @@ const CHECKIN_INTERVAL_HOURS: u64 = 1;
 /// Lease length plus this bounds usage past a `hard` cap only while the console is unreachable.
 const GRACE_PERIOD_HOURS: u64 = 48;
 
+/// How long a check-in that got no answer stands for the ones after it.
+const FAILED_CHECKIN_MEMORY: Duration = Duration::from_secs(30);
+
+/// The counter the console caps and bills Cloaked AI on.
+const OPERATIONS: &str = "operations";
+
 const NO_RUNTIME_TO_START_ON: &str = "`Standalone` checks in with the IronCore subscription console and reports usage in the background, which needs a Tokio runtime. Make this call inside one, or enable ironcore-alloy's `owned-runtime` cargo feature to have `Standalone` run its own.";
 const NO_RUNTIME_TO_REPORT_ON: &str = "Usage could not be reported: the Tokio runtime this `Standalone` was constructed in has shut down, or is a current_thread runtime and this call was made outside it. What was pending stays in the cache directory for the next run.";
+const NO_RUNTIME_TO_CHECK_IN_ON: &str = "the Tokio runtime this `Standalone` was constructed in has shut down, or is a current_thread runtime and this call was made outside it.";
 const CLOSED: &str = "This `Standalone` was closed, or was dropped or garbage collected while its clients were still in use. Keep it open and referenced until its clients are done.";
 
 /// The client's `NoRuntime` as `msg`, and its other errors unchanged.
@@ -90,16 +98,138 @@ impl ProcessId {
     }
 }
 
+impl From<SubscriptionProduct> for Product {
+    fn from(product: SubscriptionProduct) -> Self {
+        match product {
+            SubscriptionProduct::CloakedAi => Product::CloakedAi,
+        }
+    }
+}
+
+/// Why a process may not run an operation.
+enum Refused {
+    ByConsole(Refusal),
+    /// There is no lease to run on, and the check-in for one got no answer.
+    CheckinFailed(String),
+}
+
+impl Refused {
+    fn into_error(self, product: SubscriptionProduct) -> AlloyError {
+        let (reason, msg) = match self {
+            Refused::ByConsole(refusal) => {
+                let reason = match &refusal {
+                    Refusal::AccessKeyRevoked => SubscriptionRefusalReason::AccessKeyRevoked,
+                    Refusal::AccessKeyExpired => SubscriptionRefusalReason::AccessKeyExpired,
+                    Refusal::ProductNotAllowed => SubscriptionRefusalReason::ProductNotAllowed,
+                    Refusal::NoActiveSubscription => {
+                        SubscriptionRefusalReason::NoActiveSubscription
+                    }
+                    Refusal::UsageCapReached(_) => SubscriptionRefusalReason::UsageCapReached,
+                    _ => SubscriptionRefusalReason::Unrecognized,
+                };
+                (
+                    reason,
+                    format!(
+                        "The IronCore subscription console refused the last check-in: {refusal}."
+                    ),
+                )
+            }
+            Refused::CheckinFailed(error) => (
+                SubscriptionRefusalReason::CheckinFailed,
+                format!(
+                    "No lease is held and the check-in with the IronCore subscription console failed: {error}"
+                ),
+            ),
+        };
+        AlloyError::SubscriptionRefused {
+            product,
+            reason,
+            msg,
+        }
+    }
+}
+
+struct FailedCheckin {
+    at: Instant,
+    error: String,
+}
+
+/// A lease to run on, the console's refusal, or `None` when the client holds neither.
+async fn held(client: &SubscriptionClient) -> Option<Result<(), Refused>> {
+    match client.status().await {
+        LeaseStatus::Valid | LeaseStatus::Grace => Some(Ok(())),
+        LeaseStatus::Invalid => client
+            .refusal()
+            .await
+            .map(|refusal| Err(Refused::ByConsole(refusal))),
+    }
+}
+
 /// One process's client, locked only by the process that made the link. A lock another thread held
 /// at a fork stays held in the child, and `OnceLock` waits on a thread that is mid-initialization.
 struct Link {
     process: ProcessId,
     client: Mutex<Option<Arc<SubscriptionClient>>>,
+    /// Held while an operation with no lease checks in. Carries the last check-in that got no
+    /// answer.
+    checkin: futures::lock::Mutex<Option<FailedCheckin>>,
     next: OnceBox<Link>,
 }
 
-/// Gives each process its own subscription client, until it is closed.
+impl Link {
+    /// Whether `client` has a lease to run on. With neither a lease nor a refusal it checks in:
+    /// one operation asks, and the ones waiting behind it take its answer.
+    async fn lease(&self, client: &SubscriptionClient) -> Result<(), Refused> {
+        if let Some(held) = held(client).await {
+            return held;
+        }
+        let mut failed = self.checkin.lock().await;
+        if let Some(held) = held(client).await {
+            return held;
+        }
+        if let Some(recent) = failed
+            .as_ref()
+            .filter(|failed| failed.at.elapsed() < FAILED_CHECKIN_MEMORY)
+        {
+            return Err(Refused::CheckinFailed(recent.error.clone()));
+        }
+        match client.checkin().await {
+            Ok(_) => Ok(()),
+            Err(SubscriptionClientError::Refused(refusal)) => Err(Refused::ByConsole(refusal)),
+            Err(error) => {
+                let error = match error {
+                    SubscriptionClientError::NoRuntime => NO_RUNTIME_TO_CHECK_IN_ON.to_string(),
+                    other => other.to_string(),
+                };
+                *failed = Some(FailedCheckin {
+                    at: Instant::now(),
+                    error: error.clone(),
+                });
+                Err(Refused::CheckinFailed(error))
+            }
+        }
+    }
+}
+
+/// Leave for one operation to run. The operation reports what it did through `count`.
+pub(crate) struct Permit {
+    client: Arc<SubscriptionClient>,
+}
+
+impl Permit {
+    /// Adds `operations` to the usage reported to the console.
+    pub(crate) async fn count(&self, operations: usize) {
+        if operations > 0 {
+            self.client
+                .record_metric(OPERATIONS, operations as u64)
+                .await;
+        }
+    }
+}
+
+/// Gives each process its own subscription client for one product, until it is closed.
 pub(crate) struct Subscription {
+    product: SubscriptionProduct,
     config: CheckinConfig,
     links: OnceBox<Link>,
     /// Set by the first close, for good. Kept outside the links, where a forked child inherits it
@@ -111,13 +241,15 @@ impl Subscription {
     /// Loads the cached lease and starts the check-in and usage loops. Does not wait on the
     /// network.
     pub(crate) fn start(
+        product: SubscriptionProduct,
         configuration: &SubscriptionConfiguration,
         console: Console,
     ) -> Result<Self, AlloyError> {
         let subscription = Self {
+            product,
             config: CheckinConfig {
                 credential: configuration.credential.clone(),
-                product_id: Product::CloakedAi,
+                product_id: product.into(),
                 product_version: env!("CARGO_PKG_VERSION").to_string(),
                 fingerprint: None,
                 server_url: console.url,
@@ -148,6 +280,7 @@ impl Subscription {
                 Box::new(Link {
                     process,
                     client: Mutex::new(None),
+                    checkin: futures::lock::Mutex::new(None),
                     next: OnceBox::new(),
                 })
             });
@@ -176,6 +309,15 @@ impl Subscription {
                 *client = Some(started.clone());
                 Ok(started)
             }
+        }
+    }
+
+    /// Leave for one operation to run, or the refusal. Waits for a first lease.
+    pub(crate) async fn permit(&self) -> Result<Permit, AlloyError> {
+        let client = self.client()?;
+        match self.link_or_new().lease(&client).await {
+            Ok(()) => Ok(Permit { client }),
+            Err(refused) => Err(refused.into_error(self.product)),
         }
     }
 
@@ -251,7 +393,7 @@ pub(crate) mod test_support {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use ironcore_subscription_client::{ACCESS_KEY_PREFIX, SECRET_KEY_PREFIX};
     use std::sync::LazyLock;
-    use subscription_console_mock::{AccessKey, Activity, MockConsole};
+    use subscription_console_mock::{AccessKey, Activity, LeaseScript, MockConsole};
 
     static CONSOLE: LazyLock<MockConsole> =
         LazyLock::new(|| MockConsole::start().expect("the mock console binds a loopback port"));
@@ -291,6 +433,10 @@ pub(crate) mod test_support {
         pub(crate) fn activity(&self) -> Activity {
             CONSOLE.activity(&self.access_key)
         }
+
+        pub(crate) fn script(&self, script: LeaseScript) {
+            CONSOLE.script_leases(&self.access_key, script);
+        }
     }
 
     /// For tests that need a vector client and nothing of its subscription. Started on a plain
@@ -308,7 +454,7 @@ pub(crate) mod test_support {
                 )
                 .expect("a well-formed credential");
                 Arc::new(
-                    Subscription::start(&configuration, console())
+                    Subscription::start(SubscriptionProduct::CloakedAi, &configuration, console())
                         .expect("the subscription starts on the owned runtime"),
                 )
             })
@@ -322,56 +468,87 @@ pub(crate) mod test_support {
 #[cfg(test)]
 mod tests {
     use super::test_support::{TestSubscription, console};
-    use crate::errors::AlloyError;
+    use crate::deterministic::{DeterministicFieldOps, PlaintextField};
+    use crate::errors::{AlloyError, SubscriptionProduct, SubscriptionRefusalReason};
     use crate::standalone::config::{
         RotatableSecret, StandaloneConfiguration, StandaloneSecret, StandardSecrets, VectorSecret,
     };
-    use crate::vector::{PlaintextVector, VectorOps};
-    use crate::{AlloyMetadata, DerivationPath, Secret, SecretPath, Standalone, TenantId};
+    use crate::standard::{PlaintextDocument, StandardDocumentOps};
+    use crate::vector::{
+        EncryptedVector, EncryptedVectors, PlaintextVector, PlaintextVectors, VectorId, VectorOps,
+    };
+    use crate::{
+        AlloyMetadata, DerivationPath, EncryptedBytes, FieldId, PlaintextBytes, Secret, SecretPath,
+        Standalone, TenantId,
+    };
     use futures::executor::block_on;
     use std::collections::HashMap;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
-    use subscription_console_mock::CounterName;
+    use subscription_console_mock::{
+        CapReached, CounterName, ErrorCode, ErrorResponse, LeaseAnswer, LeaseScript, Product,
+    };
 
-    fn counter() -> CounterName {
-        CounterName::from("operations")
-    }
     const PATIENCE: Duration = Duration::from_secs(10);
+    const HELD: Duration = Duration::from_millis(300);
 
+    fn operations_reported(test: &TestSubscription) -> u64 {
+        test.activity().usage(&CounterName::from("operations"))
+    }
+
+    fn path() -> SecretPath {
+        SecretPath("path".to_string())
+    }
+
+    /// The vector key at `path()` is mid-rotation, so a query yields two encrypted vectors.
     fn standalone(test: &TestSubscription) -> Arc<Standalone> {
-        let secret = StandaloneSecret::new(1, Secret::new(vec![7; 32]).unwrap());
-        let vector_secret =
-            VectorSecret::new(2.0, RotatableSecret::new(Some(secret), None).unwrap());
+        let secret = |id| StandaloneSecret::new(id, Secret::new(vec![7; 32]).unwrap());
+        let rotating = || RotatableSecret::new(Some(secret(2)), Some(secret(1))).unwrap();
         let config = StandaloneConfiguration::new(
-            StandardSecrets::new(None, vec![]).unwrap(),
-            HashMap::new(),
-            [(SecretPath("path".to_string()), vector_secret)].into(),
+            StandardSecrets::new(Some(1), vec![secret(1)]).unwrap(),
+            [(path(), rotating())].into(),
+            [(path(), VectorSecret::new(2.0, rotating()))].into(),
         );
         Standalone::with_console(&config, &test.configuration, console()).unwrap()
     }
 
-    async fn encrypt_a_vector(vector: &impl VectorOps) -> Result<(), AlloyError> {
-        vector
-            .encrypt(
-                PlaintextVector {
-                    plaintext_vector: vec![0.1, 0.2, 0.3],
-                    secret_path: SecretPath("path".to_string()),
-                    derivation_path: DerivationPath("derivation".to_string()),
-                },
-                &AlloyMetadata::new_simple(TenantId("tenant".to_string())),
-            )
-            .await
-            .map(|_| ())
+    fn metadata() -> Arc<AlloyMetadata> {
+        AlloyMetadata::new_simple(TenantId("tenant".to_string()))
     }
 
-    async fn record_usage(standalone: &Standalone, count: u64) {
-        standalone
-            .subscription
-            .client()
-            .unwrap()
-            .record_metric(counter().as_str(), count)
-            .await;
+    fn plaintext(secret_path: &str) -> PlaintextVector {
+        PlaintextVector {
+            plaintext_vector: vec![0.1, 0.2, 0.3],
+            secret_path: SecretPath(secret_path.to_string()),
+            derivation_path: DerivationPath("derivation".to_string()),
+        }
+    }
+
+    fn undecryptable() -> EncryptedVector {
+        EncryptedVector {
+            encrypted_vector: vec![0.1, 0.2, 0.3],
+            secret_path: path(),
+            derivation_path: DerivationPath("derivation".to_string()),
+            paired_icl_info: EncryptedBytes(vec![]),
+        }
+    }
+
+    fn by_id<V>(vectors: impl IntoIterator<Item = V>) -> HashMap<VectorId, V> {
+        vectors
+            .into_iter()
+            .enumerate()
+            .map(|(id, vector)| (VectorId(id.to_string()), vector))
+            .collect()
+    }
+
+    async fn encrypt_a_vector(vector: &impl VectorOps) -> Result<EncryptedVector, AlloyError> {
+        vector.encrypt(plaintext("path"), &metadata()).await
+    }
+
+    async fn encrypt_vectors(vector: &impl VectorOps, count: usize) {
+        for _ in 0..count {
+            encrypt_a_vector(vector).await.unwrap();
+        }
     }
 
     fn wait_until(what: &str, holds: impl Fn() -> bool) {
@@ -379,6 +556,44 @@ mod tests {
         while !holds() {
             assert!(Instant::now() < deadline, "timed out waiting until {what}");
             std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn answering(answer: LeaseAnswer) -> LeaseScript {
+        LeaseScript {
+            answer,
+            ..LeaseScript::default()
+        }
+    }
+
+    fn held_for(delay: Duration) -> LeaseScript {
+        LeaseScript {
+            delay,
+            ..LeaseScript::default()
+        }
+    }
+
+    fn refusing(code: ErrorCode) -> LeaseScript {
+        answering(LeaseAnswer::Refuse(ErrorResponse {
+            error: "refused by the test".to_string(),
+            code: Some(code),
+            cap_reached: (code == ErrorCode::UsageCapReached).then(|| CapReached {
+                product: Product::CloakedAi,
+                counter_name: CounterName::from("operations"),
+                window_end: None,
+            }),
+        }))
+    }
+
+    /// Why Cloaked AI refused `result`, or `None` if it is anything else.
+    fn refusal<T>(result: Result<T, AlloyError>) -> Option<SubscriptionRefusalReason> {
+        match result {
+            Err(AlloyError::SubscriptionRefused {
+                product: SubscriptionProduct::CloakedAi,
+                reason,
+                ..
+            }) => Some(reason),
+            _ => None,
         }
     }
 
@@ -393,35 +608,146 @@ mod tests {
     }
 
     #[test]
-    fn close_reports_pending_usage() {
+    fn close_reports_one_operation_per_vector_encrypted_and_decrypted() {
         let test = TestSubscription::new();
         let standalone = standalone(&test);
-        block_on(record_usage(&standalone, 3));
+        let vector = standalone.vector();
+        let encrypted = block_on(encrypt_a_vector(&*vector)).unwrap();
+        block_on(vector.decrypt(encrypted, &metadata())).unwrap();
+        block_on(encrypt_vectors(&*vector, 2));
 
         standalone.close().unwrap();
 
-        assert_eq!(test.activity().usage(&counter()), 3);
+        assert_eq!(operations_reported(&test), 4);
+    }
+
+    #[test]
+    fn a_batch_counts_only_its_successes() {
+        let test = TestSubscription::new();
+        let standalone = standalone(&test);
+        let vector = standalone.vector();
+
+        let encrypted = block_on(vector.encrypt_batch(
+            PlaintextVectors(by_id([
+                plaintext("path"),
+                plaintext("path"),
+                plaintext("no such path"),
+            ])),
+            &metadata(),
+        ))
+        .unwrap();
+        let decrypted = block_on(vector.decrypt_batch(
+            EncryptedVectors(by_id(
+                encrypted.successes.0.into_values().chain([undecryptable()]),
+            )),
+            &metadata(),
+        ))
+        .unwrap();
+        standalone.close().unwrap();
+
+        assert_eq!(decrypted.successes.0.len(), 2);
+        assert_eq!(operations_reported(&test), 4);
+    }
+
+    #[test]
+    fn a_query_counts_once_per_plaintext_vector_while_a_key_rotates() {
+        let test = TestSubscription::new();
+        let standalone = standalone(&test);
+
+        let query = block_on(standalone.vector().generate_query_vectors(
+            PlaintextVectors(by_id([plaintext("path"), plaintext("path")])),
+            &metadata(),
+        ))
+        .unwrap();
+        standalone.close().unwrap();
+
+        assert!(query.0.values().all(|per_key| per_key.len() == 2));
+        assert_eq!(operations_reported(&test), 2);
+    }
+
+    #[test]
+    fn rotation_and_failed_operations_are_not_counted() {
+        let test = TestSubscription::new();
+        let standalone = standalone(&test);
+        let vector = standalone.vector();
+        let encrypted = block_on(encrypt_a_vector(&*vector)).unwrap();
+
+        block_on(vector.rotate_vectors(
+            EncryptedVectors(by_id([encrypted])),
+            &metadata(),
+            Some(TenantId("another tenant".to_string())),
+        ))
+        .unwrap();
+        assert!(block_on(vector.encrypt(plaintext("no such path"), &metadata())).is_err());
+        assert!(block_on(vector.decrypt(undecryptable(), &metadata())).is_err());
+        assert!(
+            block_on(vector.generate_query_vectors(
+                PlaintextVectors(by_id([plaintext("no such path")])),
+                &metadata()
+            ))
+            .is_err()
+        );
+        standalone.close().unwrap();
+
+        assert_eq!(operations_reported(&test), 1);
+    }
+
+    /// The Python, Kotlin and Java suites make these calls and expect this count.
+    #[test]
+    fn the_calls_every_binding_makes_report_eight_operations() {
+        let test = TestSubscription::new();
+        let standalone = standalone(&test);
+        let vector = standalone.vector();
+
+        let encrypted = block_on(encrypt_a_vector(&*vector)).unwrap();
+        let batch = block_on(vector.encrypt_batch(
+            PlaintextVectors(by_id([
+                plaintext("path"),
+                plaintext("path"),
+                plaintext("no such path"),
+            ])),
+            &metadata(),
+        ))
+        .unwrap();
+        block_on(vector.decrypt(encrypted.clone(), &metadata())).unwrap();
+        block_on(vector.decrypt_batch(
+            EncryptedVectors(by_id(
+                batch.successes.0.into_values().chain([undecryptable()]),
+            )),
+            &metadata(),
+        ))
+        .unwrap();
+        block_on(vector.generate_query_vectors(
+            PlaintextVectors(by_id([plaintext("path"), plaintext("path")])),
+            &metadata(),
+        ))
+        .unwrap();
+        block_on(vector.rotate_vectors(
+            EncryptedVectors(by_id([encrypted])),
+            &metadata(),
+            Some(TenantId("another tenant".to_string())),
+        ))
+        .unwrap();
+        standalone.close().unwrap();
+
+        assert_eq!(operations_reported(&test), 8);
     }
 
     #[test]
     fn flush_usage_reports_and_keeps_checking_in() {
         let test = TestSubscription::new();
         let standalone = standalone(&test);
-        wait_until("the client's lease request arrives", || {
-            test.activity().lease_requests == 1
-        });
-        block_on(record_usage(&standalone, 2));
+        block_on(encrypt_vectors(&*standalone.vector(), 2));
 
         block_on(standalone.flush_usage()).unwrap();
-        assert_eq!(test.activity().usage(&counter()), 2);
+        assert_eq!(operations_reported(&test), 2);
 
-        block_on(encrypt_a_vector(&*standalone.vector())).unwrap();
-        block_on(record_usage(&standalone, 1));
+        block_on(encrypt_vectors(&*standalone.vector(), 1));
         block_on(standalone.flush_usage()).unwrap();
-        let activity = test.activity();
-        assert_eq!(activity.usage(&counter()), 3);
+        assert_eq!(operations_reported(&test), 3);
         assert_eq!(
-            activity.lease_requests, 1,
+            test.activity().lease_requests,
+            1,
             "a restarted client checks in again"
         );
     }
@@ -444,12 +770,12 @@ mod tests {
     fn dropping_the_standalone_reports_and_closes_its_clients() {
         let test = TestSubscription::new();
         let standalone = standalone(&test);
-        block_on(record_usage(&standalone, 5));
         let vector = standalone.vector();
+        block_on(encrypt_vectors(&*vector, 5));
 
         drop(standalone);
 
-        assert_eq!(test.activity().usage(&counter()), 5);
+        assert_eq!(operations_reported(&test), 5);
         assert!(matches!(
             block_on(encrypt_a_vector(&*vector)),
             Err(AlloyError::SubscriptionError { .. })
@@ -460,7 +786,7 @@ mod tests {
     async fn close_inside_a_runtime_is_an_error_and_flush_usage_reports() {
         let test = TestSubscription::new();
         let standalone = standalone(&test);
-        record_usage(&standalone, 4).await;
+        encrypt_vectors(&*standalone.vector(), 4).await;
 
         assert!(matches!(
             standalone.close(),
@@ -468,18 +794,18 @@ mod tests {
         ));
         standalone.flush_usage().await.unwrap();
 
-        assert_eq!(test.activity().usage(&counter()), 4);
+        assert_eq!(operations_reported(&test), 4);
     }
 
     #[tokio::test]
     async fn shutdown_inside_a_runtime_reports_and_closes() {
         let test = TestSubscription::new();
         let standalone = standalone(&test);
-        record_usage(&standalone, 4).await;
+        encrypt_vectors(&*standalone.vector(), 4).await;
 
         standalone.shutdown().await.unwrap();
 
-        assert_eq!(test.activity().usage(&counter()), 4);
+        assert_eq!(operations_reported(&test), 4);
         assert!(matches!(
             encrypt_a_vector(&*standalone.vector()).await,
             Err(AlloyError::SubscriptionError { .. })
@@ -490,8 +816,8 @@ mod tests {
     async fn dropping_inside_a_runtime_reports_and_closes_its_clients() {
         let test = TestSubscription::new();
         let standalone = standalone(&test);
-        record_usage(&standalone, 6).await;
         let vector = standalone.vector();
+        encrypt_vectors(&*vector, 6).await;
 
         drop(standalone);
 
@@ -500,7 +826,7 @@ mod tests {
             Err(AlloyError::SubscriptionError { .. })
         ));
         let deadline = Instant::now() + PATIENCE;
-        while test.activity().usage(&counter()) != 6 {
+        while operations_reported(&test) != 6 {
             assert!(
                 Instant::now() < deadline,
                 "the dropped `Standalone` never reported"
@@ -532,5 +858,173 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         });
+    }
+
+    #[test]
+    fn a_first_vector_operation_waits_for_the_first_lease() {
+        let test = TestSubscription::new();
+        test.script(held_for(HELD));
+        let asked = Instant::now();
+        let standalone = standalone(&test);
+
+        block_on(encrypt_a_vector(&*standalone.vector())).unwrap();
+
+        assert!(asked.elapsed() >= HELD);
+        assert_eq!(test.activity().lease_requests, 1);
+    }
+
+    #[test]
+    fn operations_waiting_together_share_one_lease_request() {
+        let test = TestSubscription::new();
+        test.script(held_for(HELD));
+        let standalone = standalone(&test);
+        let vector = standalone.vector();
+
+        let encrypted = block_on(futures::future::join_all(
+            (0..10).map(|_| encrypt_a_vector(&*vector)),
+        ));
+
+        assert!(encrypted.iter().all(Result::is_ok));
+        assert_eq!(test.activity().lease_requests, 1);
+    }
+
+    #[test]
+    fn dropping_a_waiting_operation_leaves_its_check_in_to_finish() {
+        let test = TestSubscription::new();
+        test.script(held_for(HELD));
+        let standalone = standalone(&test);
+        let vector = standalone.vector();
+        block_on(async {
+            let mut waiting = Box::pin(encrypt_a_vector(&*vector));
+            assert!(futures::poll!(waiting.as_mut()).is_pending());
+        });
+
+        block_on(encrypt_a_vector(&*vector)).unwrap();
+
+        assert_eq!(test.activity().lease_requests, 1);
+    }
+
+    #[test]
+    fn a_refused_check_in_refuses_vector_operations_and_no_others() {
+        let test = TestSubscription::new();
+        test.script(refusing(ErrorCode::NoActiveSubscription));
+        let standalone = standalone(&test);
+        let vector = standalone.vector();
+        let refused = Some(SubscriptionRefusalReason::NoActiveSubscription);
+
+        assert_eq!(refusal(block_on(encrypt_a_vector(&*vector))), refused);
+        assert_eq!(
+            refusal(block_on(vector.decrypt(undecryptable(), &metadata()))),
+            refused
+        );
+        assert_eq!(
+            refusal(block_on(vector.encrypt_batch(
+                PlaintextVectors(by_id([plaintext("path")])),
+                &metadata()
+            ))),
+            refused
+        );
+        assert_eq!(
+            refusal(block_on(vector.decrypt_batch(
+                EncryptedVectors(by_id([undecryptable()])),
+                &metadata()
+            ))),
+            refused
+        );
+        assert_eq!(
+            refusal(block_on(vector.generate_query_vectors(
+                PlaintextVectors(by_id([plaintext("path")])),
+                &metadata()
+            ))),
+            refused
+        );
+        block_on(standalone.standard().encrypt(
+            PlaintextDocument([(FieldId("field".to_string()), PlaintextBytes(vec![1]))].into()),
+            &metadata(),
+        ))
+        .unwrap();
+        block_on(standalone.deterministic().encrypt(
+            PlaintextField {
+                plaintext_field: PlaintextBytes(vec![1]),
+                secret_path: path(),
+                derivation_path: DerivationPath("derivation".to_string()),
+            },
+            &metadata(),
+        ))
+        .unwrap();
+        standalone.close().unwrap();
+
+        assert_eq!(operations_reported(&test), 0);
+    }
+
+    #[test]
+    fn each_refusal_code_reaches_the_caller_as_its_reason() {
+        for (code, reason) in [
+            (
+                ErrorCode::AccessKeyRevoked,
+                SubscriptionRefusalReason::AccessKeyRevoked,
+            ),
+            (
+                ErrorCode::AccessKeyExpired,
+                SubscriptionRefusalReason::AccessKeyExpired,
+            ),
+            (
+                ErrorCode::ProductNotAllowed,
+                SubscriptionRefusalReason::ProductNotAllowed,
+            ),
+            (
+                ErrorCode::NoActiveSubscription,
+                SubscriptionRefusalReason::NoActiveSubscription,
+            ),
+            (
+                ErrorCode::UsageCapReached,
+                SubscriptionRefusalReason::UsageCapReached,
+            ),
+        ] {
+            let test = TestSubscription::new();
+            test.script(refusing(code));
+            let standalone = standalone(&test);
+
+            assert_eq!(
+                refusal(block_on(encrypt_a_vector(&*standalone.vector()))),
+                Some(reason),
+                "{code:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn without_a_lease_or_an_answer_operations_are_refused_from_one_failed_check_in() {
+        let test = TestSubscription::new();
+        test.script(answering(LeaseAnswer::Unavailable));
+        let standalone = standalone(&test);
+        let vector = standalone.vector();
+        let failed = Some(SubscriptionRefusalReason::CheckinFailed);
+
+        assert_eq!(refusal(block_on(encrypt_a_vector(&*vector))), failed);
+        let asked = test.activity().lease_requests;
+        for _ in 0..5 {
+            assert_eq!(refusal(block_on(encrypt_a_vector(&*vector))), failed);
+        }
+
+        assert_eq!(test.activity().lease_requests, asked);
+    }
+
+    #[test]
+    fn a_lease_in_grace_runs_vector_operations_while_the_console_is_unreachable() {
+        let test = TestSubscription::new();
+        test.script(answering(LeaseAnswer::Grant {
+            lifetime: Duration::from_secs(1),
+        }));
+        let standalone = standalone(&test);
+        block_on(encrypt_a_vector(&*standalone.vector())).unwrap();
+        test.script(answering(LeaseAnswer::Unavailable));
+        wait_until("the client asks to replace its lease", || {
+            test.activity().lease_requests == 2
+        });
+        // The client asks at the second the lease expires in, and counts it expired from the next.
+        std::thread::sleep(Duration::from_secs(1));
+
+        block_on(encrypt_a_vector(&*standalone.vector())).unwrap();
     }
 }

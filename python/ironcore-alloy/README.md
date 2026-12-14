@@ -45,6 +45,8 @@ atexit.register(sdk.close)
 
 Closing is final: vector operations on the SDK's clients raise `AlloyError.SubscriptionError` afterwards. A `Standalone` nothing references is closed when it is collected, so keep it referenced for as long as its clients are in use.
 
+Vector encryption, decryption and query generation raise `AlloyError.SubscriptionRefused` when the subscription does not allow them. [Subscription](https://github.com/IronCoreLabs/ironcore-alloy/blob/main/README.md#subscription) says when, and what counts as usage.
+
 ## Local
 
 Run `cargo run --example mock-console -- hatch test --all` to run the full test matrix against `mock-console`, a stand-in for the IronCore subscription console. If there have been changes to `pyproject.toml` since you were last running things, run `hatch env prune` from within `python/ironcore-alloy` to make sure any future commands fetch the correct environment.

@@ -172,8 +172,10 @@ impl VectorOps for StandaloneVectorClient {
         plaintext_vector: PlaintextVector,
         metadata: &AlloyMetadata,
     ) -> Result<EncryptedVector, AlloyError> {
-        self.subscription.client()?;
-        self.encrypt_sync(plaintext_vector, metadata)
+        let permit = self.subscription.permit().await?;
+        let encrypted = self.encrypt_sync(plaintext_vector, metadata)?;
+        permit.count(1).await;
+        Ok(encrypted)
     }
 
     /// Encrypt multiple vector embeddings with the provided metadata. The provided embeddings are assumed to be normalized
@@ -184,10 +186,11 @@ impl VectorOps for StandaloneVectorClient {
         plaintext_vectors: PlaintextVectors,
         metadata: &AlloyMetadata,
     ) -> Result<VectorEncryptBatchResult, AlloyError> {
-        self.subscription.client()?;
+        let permit = self.subscription.permit().await?;
         let batch_result = perform_batch_action(plaintext_vectors.0, |plaintext_vector| {
             self.encrypt_sync(plaintext_vector, metadata)
         });
+        permit.count(batch_result.successes.len()).await;
         Ok(VectorEncryptBatchResult {
             successes: EncryptedVectors(batch_result.successes),
             failures: batch_result.failures,
@@ -201,8 +204,10 @@ impl VectorOps for StandaloneVectorClient {
         encrypted_vector: EncryptedVector,
         metadata: &AlloyMetadata,
     ) -> Result<PlaintextVector, AlloyError> {
-        self.subscription.client()?;
-        self.decrypt_sync(encrypted_vector, metadata)
+        let permit = self.subscription.permit().await?;
+        let decrypted = self.decrypt_sync(encrypted_vector, metadata)?;
+        permit.count(1).await;
+        Ok(decrypted)
     }
 
     /// Decrypt multiple vector embeddings that were encrypted with the provided metadata. The values of the embeddings
@@ -214,10 +219,11 @@ impl VectorOps for StandaloneVectorClient {
         encrypted_vectors: EncryptedVectors,
         metadata: &AlloyMetadata,
     ) -> Result<VectorDecryptBatchResult, AlloyError> {
-        self.subscription.client()?;
+        let permit = self.subscription.permit().await?;
         let batch_result = perform_batch_action(encrypted_vectors.0, |encrypted_vector| {
             self.decrypt_sync(encrypted_vector, metadata)
         });
+        permit.count(batch_result.successes.len()).await;
         Ok(VectorDecryptBatchResult {
             successes: PlaintextVectors(batch_result.successes),
             failures: batch_result.failures,
@@ -231,8 +237,9 @@ impl VectorOps for StandaloneVectorClient {
         vectors_to_query: PlaintextVectors,
         metadata: &AlloyMetadata,
     ) -> Result<GenerateVectorQueryResult, AlloyError> {
-        self.subscription.client()?;
-        vectors_to_query
+        let permit = self.subscription.permit().await?;
+        let queried = vectors_to_query.0.len();
+        let query_vectors = vectors_to_query
             .0
             .into_iter()
             .map(|(vector_id, plaintext_vector)| {
@@ -279,7 +286,9 @@ impl VectorOps for StandaloneVectorClient {
                     .map(|enc| (vector_id, enc))
             })
             .try_collect()
-            .map(GenerateVectorQueryResult)
+            .map(GenerateVectorQueryResult)?;
+        permit.count(queried).await;
+        Ok(query_vectors)
     }
 
     // TODO: Discuss if we want to make this function less consistent to avoid passing useless values.

@@ -36,3 +36,26 @@ jobs:
         run: pipx install hatch
       - name: integration test
         run: cargo test --features integration_tests -- --nocapture
+
+  # Every other suite runs against the mock console.
+  subscription_console_test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Configure git ssh access
+        run: |
+          mkdir -p "${HOME}/.ssh"
+          chmod 700 "${HOME}/.ssh"
+          echo '${{ secrets.LEEROY_PRIVATE_SSH_KEY }}' > "${HOME}/.ssh/id_ed25519"
+          chmod 600 "${HOME}/.ssh/id_ed25519"
+          ssh-keyscan github.com > "${HOME}/.ssh/known_hosts"
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-provider: github
+      - name: Check in with and report usage to the staging subscription console
+        env:
+          IRONCORE_ALLOY_DEV_CONSOLE_URL: https://subscription.staging.ironcorelabs.com
+          IRONCORE_ALLOY_DEV_CONSOLE_PUBLIC_KEY: ${{ vars.SUBSCRIPTION_STAGING_PUBLIC_KEY }}
+          IRONCORE_ALLOY_TEST_ACCESS_KEY: ${{ secrets.SUBSCRIPTION_STAGING_ACCESS_KEY }}
+          IRONCORE_ALLOY_TEST_SECRET_KEY: ${{ secrets.SUBSCRIPTION_STAGING_SECRET_KEY }}
+        run: cargo test --features subscription_integration_tests --test subscription_console -- --nocapture
