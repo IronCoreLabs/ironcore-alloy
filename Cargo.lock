@@ -861,7 +861,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1478,7 +1478,7 @@ dependencies = [
 [[package]]
 name = "ironcore-subscription-client"
 version = "0.10.2-pre.1"
-source = "git+ssh://git@github.com/IronCoreLabs/subscription-console.git?branch=fork-safe-blocking-shutdown#19a32ae33adb34e089142b065aa9bf1bf4c2df56"
+source = "git+ssh://git@github.com/IronCoreLabs/subscription-console.git?branch=ensure-lease#6e4795452149171941389953b4c7f3db68f30ae1"
 dependencies = [
  "aes-gcm",
  "aws-lc-rs",
@@ -2032,7 +2032,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2357,7 +2357,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2415,7 +2415,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2740,7 +2740,7 @@ dependencies = [
 [[package]]
 name = "subscription-console-mock"
 version = "0.10.2-pre.1"
-source = "git+ssh://git@github.com/IronCoreLabs/subscription-console.git?branch=fork-safe-blocking-shutdown#19a32ae33adb34e089142b065aa9bf1bf4c2df56"
+source = "git+ssh://git@github.com/IronCoreLabs/subscription-console.git?branch=ensure-lease#6e4795452149171941389953b4c7f3db68f30ae1"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -2817,7 +2817,7 @@ dependencies = [
  "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.4",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3517,7 +3517,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

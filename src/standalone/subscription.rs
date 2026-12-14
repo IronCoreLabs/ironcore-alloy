@@ -184,16 +184,13 @@ impl Link {
             return held;
         }
         let mut failed = self.checkin.lock().await;
-        if let Some(held) = held(client).await {
-            return held;
-        }
         if let Some(recent) = failed
             .as_ref()
             .filter(|failed| failed.at.elapsed() < FAILED_CHECKIN_MEMORY)
         {
             return Err(Refused::CheckinFailed(recent.error.clone()));
         }
-        match client.checkin().await {
+        match client.ensure_lease().await {
             Ok(_) => Ok(()),
             Err(SubscriptionClientError::Refused(refusal)) => Err(Refused::ByConsole(refusal)),
             Err(error) => {
