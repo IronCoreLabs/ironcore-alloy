@@ -42,7 +42,7 @@ Across all languages:
 
 ## Subscription
 
-`Standalone` requires an IronCore subscription to run. Construct it with a `SubscriptionConfiguration` holding your access key, your secret key and a writable cache directory. AGPL and evaluation use needs keys as well: they come from an AGPL account, which IronCore creates on request, so [email us](mailto:info@ironcorelabs.com) for one. `SaasShield` takes no subscription configuration.
+`Standalone` requires an IronCore subscription to run. Construct it with a `SubscriptionConfiguration` holding your access key, your secret key and a writable cache directory. Evaluation uses a subscription's 30-day free trial, which includes 100,000 operations. AGPL use needs keys as well: they come from a free AGPL account, which IronCore creates on request, so [email us](mailto:info@ironcorelabs.com) for one. `SaasShield` takes no subscription configuration.
 
 Constructing `Standalone` never waits on the network. In the background the SDK checks in with the IronCore subscription console at `https://subscription.ironcorelabs.com`, once when it starts and then hourly, and reports usage there. The cache directory holds the encrypted lease from the last check-in and any usage not yet reported. Several processes can share one directory.
 

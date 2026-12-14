@@ -10,7 +10,7 @@
 
 ### Breaking Changes
 
-- `Standalone` now needs an IronCore subscription. Its constructor takes a `SubscriptionConfiguration` (access key, secret key, cache directory) after the `StandaloneConfiguration`, and returns an error where it could not fail before. AGPL and evaluation use needs keys too. See [Subscription](README.md#subscription) to see where to get them and what the SDK sends.
+- `Standalone` now needs an IronCore subscription. Its constructor takes a `SubscriptionConfiguration` (access key, secret key, cache directory) after the `StandaloneConfiguration`, and returns an error where it could not fail before. AGPL use and evaluation need keys too: a free AGPL account for AGPL use, and a subscription's 30-day trial for evaluation. See [Subscription](README.md#subscription) to see where to get them and what the SDK sends.
 - A `Standalone` has to outlive its clients. Dropping it, or letting it be garbage collected, closes it, and vector operations on its clients then return `SubscriptionError`. Code that builds a `Standalone` and keeps only `sdk.vector()` has to keep the `Standalone` as well.
 - `Standalone` vector encryption, decryption and query generation need a lease from the subscription console. With no lease cached, the first one waits for the first check-in. They return the new `SubscriptionRefused` error when the console refuses a check-in, or when no lease is held and a check-in fails. See [Subscription](README.md#subscription).
 - `AlloyError` has new `SubscriptionError` and `SubscriptionRefused` variants. `SubscriptionRefused` carries the new `SubscriptionProduct` and `SubscriptionRefusalReason` enums.
