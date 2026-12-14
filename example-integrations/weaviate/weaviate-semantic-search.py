@@ -135,7 +135,7 @@ async def main():
         )
         # `generate_query_vectors` returns a list because the secret involved may be in rotation. In that case you should
         # search for both resulting vectors. Weaviate currently doesn't support searching over multiple vectors. A workaround is
-        # searching for each separately and combining them in the client.
+        # searching for each separately and combining the results in the client.
         # Because our secret isn't in rotation, we can just use the first entry in the list.
         query_vector = (
             await alloy_client.vector().generate_query_vectors(

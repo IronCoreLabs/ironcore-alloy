@@ -18,7 +18,7 @@ jobs:
       # This should stay in sync with the `runs-on` from the other jobs in this file
       os_matrix: "[\"ubuntu-24.04\", \"ubuntu-24.04-arm\", \"macos-15-intel\",
         \"macos-15\"]"
-      # The test suites run against the mock console, which a release artifact can't be pointed at.
+      # The test suites run against the mock console, which only a dev-subscription build can be pointed at.
       build_matrix_build_args: "[\"--features dev-subscription,owned-runtime\"]"
       build_profile: "release"
     secrets: inherit

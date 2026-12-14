@@ -15,7 +15,7 @@ dependencies = [
 
 ## Standalone
 
-`Standalone` takes a `SubscriptionConfiguration` holding your access key, your secret key and a writable cache directory. See [Subscription](https://github.com/IronCoreLabs/ironcore-alloy/blob/main/README.md#subscription) for where the keys come from. `SaasShield` takes no subscription configuration.
+`Standalone` takes a `SubscriptionConfiguration` holding your access key, your secret key and a writable cache directory. See [Subscription](https://github.com/IronCoreLabs/ironcore-alloy/blob/main/README.md#subscription) to see where to get the keys. `SaasShield` takes no subscription configuration.
 
 ```python
 import asyncio

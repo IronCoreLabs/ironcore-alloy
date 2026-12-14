@@ -46,7 +46,7 @@ Starting with a dataset of books, this example:
 docker-compose -f open-search/docker-compose.yml up -d
 ```
 
-4. Export your IronCore subscription keys (see [Subscription](../../README.md#subscription) for where they come from):
+4. Export your IronCore subscription keys (see [Subscription](../../README.md#subscription) to see where to get them):
 
 ```
 export ICL_ACCESS_KEY=<your access key>

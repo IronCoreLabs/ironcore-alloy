@@ -21,7 +21,7 @@ Start up Postgres/pgvector locally (bound to port 8888):
 docker compose up -d
 ```
 
-Export your IronCore subscription keys (see [Subscription](../../README.md#subscription) for where they come from):
+Export your IronCore subscription keys (see [Subscription](../../README.md#subscription) to see where to get them):
 
 ```
 export ICL_ACCESS_KEY=<your access key>

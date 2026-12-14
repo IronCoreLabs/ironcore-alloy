@@ -59,7 +59,7 @@ async def main():
         )
         print("Query vectors:    ", list(query_vectors_embeddings))
         print(
-            "Note that the query vectors are a nested list. Because this tenant has both a current key and an in-rotation key, there are two vectors resulting query vectors. In this case, both vectors must be used in conjunction when querying."
+            "Note that the query vectors are a nested list. Because this tenant has both a current key and an in-rotation key, there are two resulting query vectors. In this case, both vectors must be used in conjunction when querying."
         )
 
 

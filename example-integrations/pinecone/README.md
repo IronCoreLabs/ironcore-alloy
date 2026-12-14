@@ -14,7 +14,7 @@ Starting with a dataset of Quora questions, this example:
 
 ## Running the example
 
-Export environment variables with your Pinecone API key and environment name, and with your IronCore subscription keys (see [Subscription](../../README.md#subscription) for where they come from):
+Export environment variables with your Pinecone API key and environment name, and with your IronCore subscription keys (see [Subscription](../../README.md#subscription) to see where to get them):
 
 ```
 export PINECONE_API_KEY=<your API key>

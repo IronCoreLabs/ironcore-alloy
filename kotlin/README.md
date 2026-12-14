@@ -2,7 +2,7 @@
 
 ## Usage
 
-`Standalone` takes a `SubscriptionConfiguration` next to its `StandaloneConfiguration`. See [Subscription](../README.md#subscription) for where the access key and secret key come from.
+`Standalone` takes a `SubscriptionConfiguration` next to its `StandaloneConfiguration`. See [Subscription](../README.md#subscription) to see where to get the access key and secret key.
 
 ```kotlin
 val subscription = SubscriptionConfiguration(

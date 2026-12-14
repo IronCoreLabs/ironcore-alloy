@@ -13,7 +13,7 @@ _Note that we expect releases to be done by automation (directions in [root RELE
 cargo t --release
 ```
 
-That will build the cdylib and generate the foreign code, placing them into the right place. The cdylib it builds has the `dev-subscription` feature on, which the tests need to run against the mock console, so it must not be released. A releasable build is done manually:
+That will build the cdylib and generate the foreign code, placing them into the right place. The cdylib it builds has the `dev-subscription` feature on, which the tests require to run against the mock console, so it must not be released. A releasable build is done manually:
 
 ```console
 cargo b --release --features owned-runtime
