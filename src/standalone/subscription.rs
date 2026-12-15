@@ -249,9 +249,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub(crate) mod test_support {
     use super::*;
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use ironcore_subscription_client::mock::{AccessKey, Activity, MockConsole};
     use ironcore_subscription_client::{ACCESS_KEY_PREFIX, SECRET_KEY_PREFIX};
     use std::sync::LazyLock;
-    use subscription_console_mock::{AccessKey, Activity, MockConsole};
 
     static CONSOLE: LazyLock<MockConsole> =
         LazyLock::new(|| MockConsole::start().expect("the mock console binds a loopback port"));
@@ -329,10 +329,10 @@ mod tests {
     use crate::vector::{PlaintextVector, VectorOps};
     use crate::{AlloyMetadata, DerivationPath, Secret, SecretPath, Standalone, TenantId};
     use futures::executor::block_on;
+    use ironcore_subscription_client::CounterName;
     use std::collections::HashMap;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
-    use subscription_console_mock::CounterName;
 
     fn counter() -> CounterName {
         CounterName::from("operations")

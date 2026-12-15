@@ -5,8 +5,8 @@
 //! with its status. Without one, prints that environment and serves until killed.
 
 use ironcore_alloy::standalone::dev_console_env;
+use ironcore_subscription_client::mock::MockConsole;
 use std::process::{Command, ExitCode};
-use subscription_console_mock::MockConsole;
 
 fn main() -> ExitCode {
     let console = match MockConsole::start() {
