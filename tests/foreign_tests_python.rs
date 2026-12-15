@@ -25,7 +25,7 @@ mod test {
         let _ = std::fs::remove_file(python_module_dir.join("ironcore_alloy.py"));
         // generate the bindings to go with the just compiled binary
         generate_python_bindings(dynamic_library_paths[0].clone(), python_module_dir)?;
-        let console = subscription_console_mock::MockConsole::start()?;
+        let console = ironcore_subscription_client::mock::MockConsole::start()?;
         // run the hatch test command and print the output as though it were our output
         let mut handle = Command::new("hatch")
             .args(["test", "--all", "--", "--color=yes", "-s"])

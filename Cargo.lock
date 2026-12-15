@@ -861,7 +861,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1446,7 +1446,6 @@ dependencies = [
  "rstest",
  "serde",
  "serde_json",
- "subscription-console-mock",
  "subtle",
  "tempfile",
  "thiserror 2.0.21",
@@ -1477,11 +1476,13 @@ dependencies = [
 
 [[package]]
 name = "ironcore-subscription-client"
-version = "0.10.2-pre.2"
-source = "git+ssh://git@github.com/IronCoreLabs/subscription-console.git?branch=alloy-sub-console-support#cf3a2a1cf2c84a9bb8474e8a37034c8c026985d4"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a3125e82c2aaff479723bdc2c823da2bfac65044f6956f27df60a72ab53cac7b"
 dependencies = [
  "aes-gcm",
  "aws-lc-rs",
+ "axum",
  "base64 0.23.1",
  "chrono",
  "ed25519-dalek",
@@ -2032,7 +2033,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2357,7 +2358,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2415,7 +2416,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2738,22 +2739,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "subscription-console-mock"
-version = "0.10.2-pre.2"
-source = "git+ssh://git@github.com/IronCoreLabs/subscription-console.git?branch=alloy-sub-console-support#cf3a2a1cf2c84a9bb8474e8a37034c8c026985d4"
-dependencies = [
- "axum",
- "base64 0.23.1",
- "chrono",
- "ed25519-dalek",
- "ironcore-subscription-client",
- "serde",
- "serde_json",
- "tokio",
- "uuid",
-]
-
-[[package]]
 name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2817,7 +2802,7 @@ dependencies = [
  "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.4",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3517,7 +3502,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

@@ -1,3 +1,0 @@
-# Cargo's built-in git authenticates over ssh only through ssh-agent, and CI has a key file.
-[net]
-git-fetch-with-cli = true

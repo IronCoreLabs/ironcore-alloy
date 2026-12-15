@@ -392,9 +392,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub(crate) mod test_support {
     use super::*;
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use ironcore_subscription_client::mock::{AccessKey, Activity, LeaseScript, MockConsole};
     use ironcore_subscription_client::{ACCESS_KEY_PREFIX, SECRET_KEY_PREFIX};
     use std::sync::LazyLock;
-    use subscription_console_mock::{AccessKey, Activity, LeaseScript, MockConsole};
 
     static CONSOLE: LazyLock<MockConsole> =
         LazyLock::new(|| MockConsole::start().expect("the mock console binds a loopback port"));
@@ -483,12 +483,13 @@ mod tests {
         Standalone, TenantId,
     };
     use futures::executor::block_on;
+    use ironcore_subscription_client::mock::{LeaseAnswer, LeaseScript};
+    use ironcore_subscription_client::{
+        CapReached, CounterName, ErrorCode, ErrorResponse, Product,
+    };
     use std::collections::HashMap;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
-    use subscription_console_mock::{
-        CapReached, CounterName, ErrorCode, ErrorResponse, LeaseAnswer, LeaseScript, Product,
-    };
 
     const PATIENCE: Duration = Duration::from_secs(10);
     const HELD: Duration = Duration::from_millis(300);

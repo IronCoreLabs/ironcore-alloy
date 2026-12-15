@@ -11,10 +11,10 @@ use ironcore_alloy::standalone::config::{
 use ironcore_alloy::standalone::dev_console_env;
 use ironcore_alloy::vector::{PlaintextVector, VectorOps};
 use ironcore_alloy::{AlloyMetadata, DerivationPath, Secret, SecretPath, Standalone, TenantId};
+use ironcore_subscription_client::CounterName;
+use ironcore_subscription_client::mock::{AccessKey, MockConsole};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use subscription_console_mock::CounterName;
-use subscription_console_mock::{AccessKey, MockConsole};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
