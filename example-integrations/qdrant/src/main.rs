@@ -4,7 +4,8 @@ use std::sync::Arc;
 use anyhow::Result;
 use base64::Engine;
 use ironcore_alloy::standalone::config::{
-    RotatableSecret, StandaloneConfiguration, StandaloneSecret, StandardSecrets, VectorSecret,
+    RotatableSecret, StandaloneConfiguration, StandaloneSecret, StandardSecrets,
+    SubscriptionConfiguration, VectorSecret,
 };
 use ironcore_alloy::standard_attached::{PlaintextAttachedDocument, StandardAttachedDocumentOps};
 use ironcore_alloy::vector::{PlaintextVector, PlaintextVectors, VectorId, VectorOps};
@@ -179,6 +180,8 @@ async fn main() -> Result<()> {
         std::str::from_utf8(decrypted_document.0.as_ref())?
     );
 
+    // `close()` blocks, so inside a Tokio runtime usage is reported with `flush_usage()`.
+    alloy_client.flush_usage().await?;
     Ok(())
 }
 
@@ -219,7 +222,15 @@ fn create_alloy_client() -> Result<std::sync::Arc<Standalone>> {
         )]),
     );
 
-    Ok(ironcore_alloy::Standalone::new(&config))
+    let subscription = SubscriptionConfiguration::new(
+        std::env::var("ICL_ACCESS_KEY")?,
+        std::env::var("ICL_SECRET_KEY")?,
+        std::env::temp_dir()
+            .join("ironcore-alloy")
+            .to_string_lossy()
+            .into_owned(),
+    )?;
+    Ok(ironcore_alloy::Standalone::new(&config, &subscription)?)
 }
 
 async fn encrypt_to_point(

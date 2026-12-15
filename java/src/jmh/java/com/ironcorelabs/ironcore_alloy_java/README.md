@@ -6,8 +6,10 @@ To build and run the benchmark, just execute the following commands from this di
 ```
 docker compose up -d
 cd <project_root>/java
-./gradlew jmh
+cargo run --example mock-console -- ./gradlew jmh
 ```
+
+`mock-console` starts a local stand-in for the IronCore subscription console, which the `Standalone` benchmarks check in with, and runs the command it is given against it.
 
 **Prerequisites:** Run `cargo t` from the project root first to generate the Java bindings. This cleans stale generated files and produces fresh bindings.
 

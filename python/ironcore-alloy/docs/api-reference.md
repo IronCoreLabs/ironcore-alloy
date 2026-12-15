@@ -43,6 +43,11 @@ class AlloyError(Exception):
         """
         Error with IronCore Documents
         """
+    class SubscriptionError(AlloyError):
+        """
+        Error starting the subscription client, or checking in with or reporting usage to the
+        IronCore subscription console.
+        """
 ```
 
 Keep in mind that this manual definition may get out of step with the actual source so refer to the source if there is any ambiguity.

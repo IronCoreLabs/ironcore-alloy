@@ -5,8 +5,12 @@ never has to be held in memory at once.
 
 ```bash
 export STANDALONE_SECRET='R8xfozIf4T4WZkERh1rpN4mdIe7bL2vK'
+export ICL_ACCESS_KEY='<your access key>'
+export ICL_SECRET_KEY='<your secret key>'
 cargo run
 ```
+
+`ICL_ACCESS_KEY` and `ICL_SECRET_KEY` are the keys of your IronCore subscription. See [Subscription](../../../../README.md#subscription).
 
 This should produce output like:
 

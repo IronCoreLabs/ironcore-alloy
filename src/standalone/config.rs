@@ -1,6 +1,7 @@
 use crate::{Secret, SecretPath, errors::AlloyError};
 use ironcore_documents::v5::key_id_header::KeyId;
-use std::{collections::HashMap, sync::Arc};
+use ironcore_subscription_client::Credential;
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 /// A secret used by standalone mode to derive encryption keys.
 #[derive(Debug, uniffi::Object)]
@@ -192,5 +193,33 @@ impl StandaloneConfiguration {
             vector: Arc::new(vector),
             test_rng_seed: Some(test_rng_seed),
         })
+    }
+}
+
+/// The access key a `Standalone` SDK checks in to the IronCore subscription console with, and the
+/// directory it keeps its lease in.
+#[derive(Debug, Clone, uniffi::Object)]
+pub struct SubscriptionConfiguration {
+    pub(crate) credential: Credential,
+    pub(crate) cache_dir: PathBuf,
+}
+#[uniffi::export]
+impl SubscriptionConfiguration {
+    /// # Arguments
+    /// - `access_key` - The `ak_` access key.
+    /// - `secret_key` - The `sk_` secret key issued with it. It signs requests to the console and is never sent.
+    /// - `cache_dir`  - A writable directory for the encrypted lease and for usage not yet reported.
+    #[uniffi::constructor]
+    pub fn new(
+        access_key: String,
+        secret_key: String,
+        cache_dir: String,
+    ) -> Result<Arc<Self>, AlloyError> {
+        let credential = Credential::from_parts(&access_key, &secret_key)
+            .map_err(|e| AlloyError::InvalidConfiguration { msg: e.to_string() })?;
+        Ok(Arc::new(Self {
+            credential,
+            cache_dir: cache_dir.into(),
+        }))
     }
 }

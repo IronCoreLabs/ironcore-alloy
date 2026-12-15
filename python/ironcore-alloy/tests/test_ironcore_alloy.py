@@ -75,16 +75,18 @@ class TestIroncoreAlloy:
     )
 
     @pytest.fixture
-    def standalone_sdk(self):
-        return Standalone(self.config)
+    def standalone_sdk(self, new_credentials):
+        return Standalone(self.config, new_credentials().configuration())
 
     @pytest.fixture
-    def standalone_sdk_with_scaling(self):
-        return Standalone(self.config_with_scaling)
+    def standalone_sdk_with_scaling(self, new_credentials):
+        return Standalone(
+            self.config_with_scaling, new_credentials().configuration()
+        )
 
     @pytest.fixture
-    def standalone_seeded_sdk(self):
-        return Standalone(self.seeded_config)
+    def standalone_seeded_sdk(self, new_credentials):
+        return Standalone(self.seeded_config, new_credentials().configuration())
 
     @pytest.fixture
     async def integration_sdk(self):
@@ -194,7 +196,7 @@ class TestIroncoreAlloy:
         assert decrypted.plaintext_vector == pytest.approx([1.0, 2.0, 3.0], rel=1e-5)
 
     @pytest.mark.asyncio
-    async def test_rotate_vector_different_key(self, standalone_sdk):
+    async def test_rotate_vector_different_key(self, standalone_sdk, new_credentials):
         vector_secrets2 = {
             "": VectorSecret.new_with_scaling_factor(
                 self.approximation_factor,
@@ -208,7 +210,8 @@ class TestIroncoreAlloy:
         sdk2 = Standalone(
             StandaloneConfiguration(
                 self.standard_secrets, self.deterministic_secrets, vector_secrets2
-            )
+            ),
+            new_credentials().configuration(),
         )
         ciphertext = [5826192.0, 15508204.0, 11420345.0]
         metadata = AlloyMetadata.new_simple("tenant")
@@ -239,7 +242,8 @@ class TestIroncoreAlloy:
         sdk3 = Standalone(
             StandaloneConfiguration(
                 self.standard_secrets, self.deterministic_secrets, vector_secrets3
-            )
+            ),
+            new_credentials().configuration(),
         )
         decrypted = await sdk3.vector().decrypt(rotated.successes["vector"], metadata)
         assert decrypted.plaintext_vector == pytest.approx([1.0, 2.0, 3.0], rel=1e-5)
@@ -547,7 +551,9 @@ class TestIroncoreAlloy:
         assert decrypted.plaintext_field == expected
 
     @pytest.mark.asyncio
-    async def test_rotate_deterministic_different_key(self, standalone_sdk):
+    async def test_rotate_deterministic_different_key(
+        self, standalone_sdk, new_credentials
+    ):
         deterministic_secrets2 = {
             "": RotatableSecret(
                 # Switched current and in-rotation versus original sdk
@@ -558,7 +564,8 @@ class TestIroncoreAlloy:
         sdk2 = Standalone(
             StandaloneConfiguration(
                 self.standard_secrets, deterministic_secrets2, self.vector_secrets
-            )
+            ),
+            new_credentials().configuration(),
         )
         field = EncryptedField(
             encrypted_field=base64.b64decode(
@@ -584,7 +591,8 @@ class TestIroncoreAlloy:
         sdk3 = Standalone(
             StandaloneConfiguration(
                 self.standard_secrets, deterministic_secrets3, self.vector_secrets
-            )
+            ),
+            new_credentials().configuration(),
         )
         decrypted = await sdk3.deterministic().decrypt(
             rotated.successes["doc"], metadata
@@ -699,7 +707,7 @@ class TestIroncoreAlloy:
             assert "insecure" in str(config_error)
 
     @pytest.mark.asyncio
-    async def test_error_handling(self, standalone_sdk):
+    async def test_error_handling(self, standalone_sdk, new_credentials):
         with pytest.raises(AlloyError.InvalidConfiguration) as secret_error:
             standard_secrets = StandardSecrets(None, [])
             deterministic_secrets = {}
@@ -715,7 +723,7 @@ class TestIroncoreAlloy:
             config = StandaloneConfiguration(
                 standard_secrets, deterministic_secrets, vector_secrets
             )
-            bad_sdk = Standalone(config)
+            bad_sdk = Standalone(config, new_credentials().configuration())
 
             metadata = AlloyMetadata.new_simple("tenant")
             await bad_sdk.vector().encrypt(
@@ -726,13 +734,13 @@ class TestIroncoreAlloy:
             )
         assert "at least 32 cryptographically" in str(secret_error)
 
-    def test_double_library_load(self, standalone_sdk):
+    def test_double_library_load(self, standalone_sdk, new_credentials):
         import ironcore_alloy
         import importlib
 
         importlib.reload(ironcore_alloy)
         # if it can still create a Standalone object through the FFI we'll assume it's still good after the reload
-        sdk = Standalone(self.config)
+        sdk = Standalone(self.config, new_credentials().configuration())
 
     @pytest.mark.skip(reason="Integration test. Unskip as desired")
     @pytest.mark.asyncio

@@ -1,7 +1,9 @@
 use std::{collections::HashMap, env};
 
 use ironcore_alloy::{
-    standalone::config::{StandaloneConfiguration, StandaloneSecret, StandardSecrets},
+    standalone::config::{
+        StandaloneConfiguration, StandaloneSecret, StandardSecrets, SubscriptionConfiguration,
+    },
     standard::{EdekWithKeyIdHeader, EncryptedDocument, PlaintextDocument, StandardDocumentOps},
     AlloyMetadata, EncryptedBytes, FieldId, PlaintextBytes, Secret, Standalone, TenantId,
 };
@@ -32,7 +34,16 @@ async fn main() {
         HashMap::new(),
     );
 
-    let standalone = Standalone::new(&config);
+    let subscription = SubscriptionConfiguration::new(
+        env::var("ICL_ACCESS_KEY").expect("ICL_ACCESS_KEY env variable must be set."),
+        env::var("ICL_SECRET_KEY").expect("ICL_SECRET_KEY env variable must be set."),
+        env::temp_dir()
+            .join("ironcore-alloy")
+            .to_string_lossy()
+            .into_owned(),
+    )
+    .unwrap();
+    let standalone = Standalone::new(&config, &subscription).unwrap();
     let metadata = AlloyMetadata::new_simple(TenantId("Tenant".to_string()));
     let jim_original = Contact {
         name: "Jim Bridger",
@@ -113,5 +124,11 @@ async fn main() {
         "decrypted.jpg",
         decrypted_data.0.get(&success_string).unwrap(),
     )
-    .unwrap()
+    .unwrap();
+
+    // `close()` blocks, so inside a Tokio runtime usage is reported with `flush_usage()`.
+    standalone
+        .flush_usage()
+        .await
+        .expect("Failed to report usage.");
 }

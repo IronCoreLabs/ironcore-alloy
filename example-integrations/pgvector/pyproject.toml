@@ -5,7 +5,7 @@ name = "pgvector-example"
 authors = [{ name = "IronCore Labs", email = "info@ironcorelabs.com" }]
 requires-python = ">=3.10"
 dependencies = [
-    "ironcore-alloy>=0.16.3,<0.17",
+    "ironcore-alloy>=0.17.0,<0.18",
     "sentence_transformers==5.6.0",
     "pgvector==0.2.5",
     "asyncpg==0.29.0",
