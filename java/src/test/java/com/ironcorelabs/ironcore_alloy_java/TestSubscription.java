@@ -49,6 +49,7 @@ record TestSubscription(String accessKey, String secretKey, Path cacheDir) {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
     private static final Pattern LEASE_REQUESTS = Pattern.compile("\"lease_requests\"\\s*:\\s*(\\d+)");
+    private static final Pattern USAGE = Pattern.compile("\"usage\"\\s*:\\s*\\{([^}]*)}");
     private static final Pattern OPERATIONS = Pattern.compile("\"operations\"\\s*:\\s*(\\d+)");
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -78,20 +79,21 @@ record TestSubscription(String accessKey, String secretKey, Path cacheDir) {
 
     /** The {@code operations} usage the mock console has received, 0 before any report of it. */
     int operations() throws IOException, InterruptedException {
-        Matcher operations = OPERATIONS.matcher(activity());
+        String activity = activity();
+        Matcher usage = USAGE.matcher(activity);
+        if (!usage.find()) {
+            throw new AssertionError("no usage in the mock console's answer: " + activity);
+        }
+        Matcher operations = OPERATIONS.matcher(usage.group(1));
         return operations.find() ? Integer.parseInt(operations.group(1)) : 0;
     }
 
     /** Applies from this key's next lease request. */
     void scriptLeases(LeaseScript script) throws IOException, InterruptedException {
-        HttpRequest request = mockRequest("/lease-script")
+        send(mockRequest("/lease-script")
                 .header("Content-Type", "application/json")
                 .PUT(HttpRequest.BodyPublishers.ofString(script.json()))
-                .build();
-        int status = HTTP.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
-        if (status != 204) {
-            throw new AssertionError("the mock console answered " + status + " to the lease script " + script.json());
-        }
+                .build(), 204);
     }
 
     void awaitLeaseRequests(int expected) throws Exception {
@@ -109,7 +111,16 @@ record TestSubscription(String accessKey, String secretKey, Path cacheDir) {
     }
 
     private String activity() throws IOException, InterruptedException {
-        return HTTP.send(mockRequest("").build(), HttpResponse.BodyHandlers.ofString()).body();
+        return send(mockRequest("").build(), 200);
+    }
+
+    private static String send(HttpRequest request, int expectedStatus) throws IOException, InterruptedException {
+        HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() != expectedStatus) {
+            throw new AssertionError("the mock console answered " + response.statusCode() + " to "
+                    + request.method() + " " + request.uri() + ": " + response.body());
+        }
+        return response.body();
     }
 
     private HttpRequest.Builder mockRequest(String path) {

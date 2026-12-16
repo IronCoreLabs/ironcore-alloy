@@ -17,10 +17,19 @@ fn from_env(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"))
 }
 
-/// The cache directory starts empty, so the operation runs only if the console took a signed
-/// check-in and its lease verified. `close()` is `Ok` only if the console took the usage report.
+fn plaintext_vector() -> PlaintextVector {
+    PlaintextVector {
+        plaintext_vector: vec![0.1, 0.2, 0.3],
+        secret_path: SecretPath("path".to_string()),
+        derivation_path: DerivationPath("derivation".to_string()),
+    }
+}
+
+/// The cache directory starts empty, so an operation runs only if the console took a signed
+/// check-in and its lease verified. `flush_usage()` and `close()` are `Ok` only if it took their
+/// usage reports, though what those counted is visible only against the mock console.
 #[test]
-fn a_vector_operation_gets_a_lease_and_close_delivers_its_usage() {
+fn vector_operations_get_a_lease_and_the_console_takes_their_usage() {
     let secret = StandaloneSecret::new(1, Secret::new(vec![7; 32]).unwrap());
     let vector_secret = VectorSecret::new(2.0, RotatableSecret::new(Some(secret), None).unwrap());
     let config = StandaloneConfiguration::new(
@@ -36,16 +45,12 @@ fn a_vector_operation_gets_a_lease_and_close_delivers_its_usage() {
     )
     .unwrap();
     let standalone = Standalone::new(&config, &subscription).unwrap();
+    let vector = standalone.vector();
+    let metadata = AlloyMetadata::new_simple(TenantId("tenant".to_string()));
 
-    block_on(standalone.vector().encrypt(
-        PlaintextVector {
-            plaintext_vector: vec![0.1, 0.2, 0.3],
-            secret_path: SecretPath("path".to_string()),
-            derivation_path: DerivationPath("derivation".to_string()),
-        },
-        &AlloyMetadata::new_simple(TenantId("tenant".to_string())),
-    ))
-    .unwrap();
+    block_on(vector.encrypt(plaintext_vector(), &metadata)).unwrap();
+    block_on(standalone.flush_usage()).unwrap();
 
+    block_on(vector.encrypt(plaintext_vector(), &metadata)).unwrap();
     standalone.close().unwrap();
 }
