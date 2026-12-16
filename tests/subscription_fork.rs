@@ -11,6 +11,7 @@ use ironcore_alloy::standalone::config::{
 use ironcore_alloy::standalone::dev_console_env;
 use ironcore_alloy::vector::{PlaintextVector, VectorOps};
 use ironcore_alloy::{AlloyMetadata, DerivationPath, Secret, SecretPath, Standalone, TenantId};
+use ironcore_subscription_client::CounterName;
 use ironcore_subscription_client::mock::{AccessKey, MockConsole};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -111,25 +112,38 @@ impl Drop for Child {
     }
 }
 
-async fn encrypt_a_vector(standalone: &Standalone) {
-    standalone
-        .vector()
-        .encrypt(
+fn encrypt_vectors(standalone: &Standalone, count: usize) {
+    for _ in 0..count {
+        block_on(standalone.vector().encrypt(
             PlaintextVector {
                 plaintext_vector: vec![0.1, 0.2, 0.3],
                 secret_path: SecretPath("path".to_string()),
                 derivation_path: DerivationPath("derivation".to_string()),
             },
             &AlloyMetadata::new_simple(TenantId("tenant".to_string())),
-        )
-        .await
+        ))
         .unwrap();
+    }
+}
+
+fn operations_reported(console: &MockConsole, access_key: &AccessKey) -> u64 {
+    console
+        .activity(access_key)
+        .usage(&CounterName::from("operations"))
+}
+
+fn assert_exited_cleanly(child: Child, what: &str) {
+    let status = child.wait();
+    assert!(
+        libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0,
+        "{what} ended with wait status {status}"
+    );
 }
 
 /// One test, so the environment is set before anything reads it and each fork sees only this
 /// test's threads.
 #[test]
-fn forked_child_checks_in_once_it_runs_a_vector_operation_and_closes_at_once_before_that() {
+fn forked_child_checks_in_and_reports_on_its_own_and_closes_at_once_when_idle() {
     let console = MockConsole::start().unwrap();
     for (name, value) in dev_console_env(console.url(), console.public_key()) {
         // SAFETY: the only other threads are the test harness's and the mock console's, and
@@ -139,25 +153,39 @@ fn forked_child_checks_in_once_it_runs_a_vector_operation_and_closes_at_once_bef
 
     let working = checked_in_standalone(&console);
     let child = Child::fork(|| {
-        block_on(encrypt_a_vector(&working.standalone));
+        encrypt_vectors(&working.standalone, 1);
         loop {
             std::thread::sleep(PATIENCE);
         }
     });
     wait_until("the child's own lease request arrives", || {
-        console.activity(&working.access_key).lease_requests == 2
+        console.activity(&working.access_key).lease_requests >= 2
     });
     drop(child);
+
+    let counted = checked_in_standalone(&console);
+    encrypt_vectors(&counted.standalone, 2);
+    let child = Child::fork(|| {
+        encrypt_vectors(&counted.standalone, 3);
+        match counted.standalone.close() {
+            Ok(()) => 0,
+            Err(_) => 1,
+        }
+    });
+    assert_exited_cleanly(child, "the child that closed after its operations");
+    assert_eq!(
+        operations_reported(&console, &counted.access_key),
+        3,
+        "the child reports its own operations and none of its parent's"
+    );
+    counted.standalone.close().unwrap();
+    assert_eq!(operations_reported(&console, &counted.access_key), 5);
 
     let idle = checked_in_standalone(&console);
     let child = Child::fork(|| match idle.standalone.close() {
         Ok(()) => 0,
         Err(_) => 1,
     });
-    let status = child.wait();
-    assert!(
-        libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0,
-        "close() in the idle child ended with wait status {status}"
-    );
+    assert_exited_cleanly(child, "close() in the idle child");
     assert_eq!(console.activity(&idle.access_key).lease_requests, 1);
 }

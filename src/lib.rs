@@ -1,6 +1,6 @@
 #![allow(async_fn_in_trait)]
 
-use crate::errors::AlloyError;
+use crate::errors::{AlloyError, SubscriptionProduct};
 use ironcore_documents::impl_secret_debug_named;
 use ironcore_documents::v5::key_id_header::{EdekType, KeyId, KeyIdHeader, PayloadType};
 use saas_shield::config::SaasShieldConfiguration;
@@ -211,7 +211,8 @@ pub struct Standalone {
 #[uniffi::export]
 impl Standalone {
     /// Loads the lease cached in the subscription's cache directory and starts checking in with the
-    /// IronCore subscription console in the background. Does not wait on the network.
+    /// IronCore subscription console in the background. Does not wait on the network. With no lease
+    /// cached, the first vector operation waits for the first check-in.
     ///
     /// The background work runs on the Tokio runtime this is called in and stops when that runtime
     /// is dropped. Outside a Tokio runtime it runs on a thread of its own, which needs the
@@ -263,16 +264,20 @@ impl Standalone {
         subscription: &SubscriptionConfiguration,
         console: Console,
     ) -> Result<Arc<Self>, AlloyError> {
-        let subscription = Arc::new(Subscription::start(subscription, console)?);
+        let cloaked_ai = Arc::new(Subscription::start(
+            SubscriptionProduct::CloakedAi,
+            subscription,
+            console,
+        )?);
         Ok(Arc::new(Self {
             standard: Arc::new(StandaloneStandardClient::new(config.clone())),
             standard_attached: Arc::new(StandaloneStandardAttachedClient::new(config.clone())),
             deterministic: Arc::new(StandaloneDeterministicClient::new(config.clone())),
             vector: Arc::new(StandaloneVectorClient::new(
                 config.clone(),
-                subscription.clone(),
+                cloaked_ai.clone(),
             )),
-            subscription,
+            subscription: cloaked_ai,
         }))
     }
 }

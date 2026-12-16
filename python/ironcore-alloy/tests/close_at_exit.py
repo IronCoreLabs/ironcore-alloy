@@ -5,20 +5,19 @@ from ironcore_alloy import Standalone
 
 from .subscription_helpers import (
     Credentials,
-    encrypt_vector,
+    encrypt_vectors,
     standalone_configuration,
-    wait_for_activity,
 )
+
+VECTOR_OPERATIONS = 3
 
 
 def main():
-    credentials = Credentials.from_environment()
-    sdk = Standalone(standalone_configuration(), credentials.configuration())
-    asyncio.run(encrypt_vector(sdk.vector()))
-    atexit.register(sdk.close)
-    wait_for_activity(
-        credentials.access_key, lambda activity: activity.lease_requests == 1
+    sdk = Standalone(
+        standalone_configuration(), Credentials.from_environment().configuration()
     )
+    atexit.register(sdk.close)
+    asyncio.run(encrypt_vectors(sdk.vector(), VECTOR_OPERATIONS))
 
 
 if __name__ == "__main__":

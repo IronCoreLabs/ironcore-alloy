@@ -5,13 +5,18 @@
 - Python: `from ironcore_alloy import *` now also imports the type aliases, such as `TenantId`, `FieldId` and `PlaintextBytes`.
 - Streaming chunks are no longer copied across the language boundary, or copied again inside Rust to authenticate them.
 - `Standalone` reports usage to the IronCore subscription console: `close()` reports what is pending and stops the background check-in for good, and `flush_usage()` reports and keeps running. Python's `Standalone` is a context manager. In Kotlin and Java `close()` is the one every generated class already has, so `use { }`, try-with-resources and a shutdown hook report too. Rust has `shutdown().await` for callers inside a Tokio runtime.
+- `Standalone` counts vector operations as Cloaked AI usage: one per vector encrypted or decrypted and one per plaintext vector passed to query generation.
 - The Python, Java and Kotlin packages now declare their license as `AGPL-3.0-only`, matching the Rust crate. They previously declared AGPL v3 or later.
+- TSP error code 212 now decodes as `KmsError::KmsRoleAssumptionMisconfigured` instead of `ServiceError::UnknownError`. TSP 6.1.0 returns it when a tenant's IAM role configuration fails a check before the TSP assumes the role.
+- TSP error code 211 now decodes as `KmsError::UnprocessableRequest` instead of `ServiceError::UnknownError`. The TSP has been able to return it for a while.
+- The `msg` of `AlloyError::TspError` is now the TSP's own message instead of the error variant's description. For IAM role configurations, the TSP's message names the role and external ID and says whether the problem is in the tenant's trust policy or the TSP's own setup.
 
 ### Breaking Changes
 
 - `Standalone` now needs an IronCore subscription. Its constructor takes a `SubscriptionConfiguration` (access key, secret key, cache directory) after the `StandaloneConfiguration`, and returns an error where it could not fail before. AGPL use and evaluation need keys too: a free AGPL account for AGPL use, and a subscription's 30-day trial for evaluation. See [Subscription](README.md#subscription) to see where to get them and what the SDK sends.
 - A `Standalone` has to outlive its clients. Dropping it, or letting it be garbage collected, closes it, and vector operations on its clients then return `SubscriptionError`. Code that builds a `Standalone` and keeps only `sdk.vector()` has to keep the `Standalone` as well.
-- `AlloyError` has a new `SubscriptionError` variant.
+- `Standalone` vector encryption, decryption and query generation need a lease from the subscription console. With no lease cached, the first one waits for the first check-in. They return the new `SubscriptionRefused` error when the console refuses a check-in, or when no lease is held and a check-in fails. See [Subscription](README.md#subscription).
+- `AlloyError` has new `SubscriptionError` and `SubscriptionRefused` variants. `SubscriptionRefused` carries the new `SubscriptionProduct` and `SubscriptionRefusalReason` enums.
 - Rust: `Standalone::new` has to be called inside a Tokio runtime, or with the new `owned-runtime` cargo feature enabled.
 - The native library in the Python, Kotlin and Java packages is larger: it now carries the subscription client's HTTP and TLS stack.
 - Rust: the minimum supported Rust version is now 1.95.0, the minimum uniffi 0.33 supports.
@@ -22,12 +27,6 @@
   - `StreamingStandardAttachedDecryptor.decrypt_chunk` still takes and returns bytes: it is async, and uniffi lends a buffer only to a synchronous call.
 - `finish()` on `StreamingStandardDecryptor` and `StreamingStandardAttachedDecryptor` returns nothing. It only verifies the tag.
 - Python: the generated module's `uniffi_set_event_loop` is renamed `uniffi_set_default_event_loop`.
-
-## 0.16.4
-
-- TSP error code 212 now decodes as `KmsError::KmsRoleAssumptionMisconfigured` instead of `ServiceError::UnknownError`. TSP 6.1.0 returns it when a tenant's IAM role configuration fails a check before the TSP assumes the role.
-- TSP error code 211 now decodes as `KmsError::UnprocessableRequest` instead of `ServiceError::UnknownError`. The TSP has been able to return it for a while.
-- The `msg` of `AlloyError::TspError` is now the TSP's own message instead of the error variant's description. For IAM role configurations, the TSP's message names the role and external ID and says whether the problem is in the tenant's trust policy or the TSP's own setup.
 
 ## 0.16.3
 

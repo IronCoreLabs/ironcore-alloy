@@ -6,6 +6,31 @@ use crate::vector::crypto::{
 };
 use ironcore_subscription_client::SubscriptionClientError;
 
+/// An IronCore product that a subscription covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SubscriptionProduct {
+    /// Vector encryption, decryption and query generation.
+    CloakedAi,
+}
+
+/// Why a subscription does not allow an operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SubscriptionRefusalReason {
+    AccessKeyRevoked,
+    AccessKeyExpired,
+    /// The access key is not scoped to the product.
+    ProductNotAllowed,
+    /// No current subscription covers the product.
+    NoActiveSubscription,
+    /// The product's usage has reached a hard cap.
+    UsageCapReached,
+    /// The console refused for a reason newer than this version of the SDK.
+    Unrecognized,
+    /// No lease is held, or its grace period has run out, and a check-in got no answer from the
+    /// console.
+    CheckinFailed,
+}
+
 /// Errors related to IronCore Alloy SDK
 #[derive(Debug, uniffi::Error, PartialEq, Eq, Clone)]
 pub enum AlloyError {
@@ -36,6 +61,13 @@ pub enum AlloyError {
     /// Error starting the background check-ins with the IronCore subscription console, checking in,
     /// or reporting usage. Also a vector operation on a `Standalone` that has been closed.
     SubscriptionError { msg: String },
+    /// The subscription does not allow the operation. Either the IronCore subscription console
+    /// refused the last check-in, or there is no lease to run on and a check-in failed.
+    SubscriptionRefused {
+        product: SubscriptionProduct,
+        reason: SubscriptionRefusalReason,
+        msg: String,
+    },
 }
 
 impl std::fmt::Display for AlloyError {
@@ -61,6 +93,14 @@ impl std::fmt::Display for AlloyError {
                 "TSP error variant: '{error}', HTTP code: {http_code}, TSP code: {tsp_code}, Message: {msg}"
             ),
             AlloyError::SubscriptionError { msg } => write!(f, "Subscription error: '{msg}'"),
+            AlloyError::SubscriptionRefused {
+                product,
+                reason,
+                msg,
+            } => write!(
+                f,
+                "Subscription refused, product: {product:?}, reason: {reason:?}, Message: {msg}"
+            ),
         }
     }
 }

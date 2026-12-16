@@ -21,6 +21,8 @@ try (var sdk = new Standalone(config, subscription)) {
 
 Closing is final: vector operations on the SDK's clients fail with `AlloyException.SubscriptionException` afterwards. The garbage collector closes a `Standalone` nothing references, so keep a reference to it for as long as its clients are in use.
 
+Vector encryption, decryption and query generation fail with `AlloyException.SubscriptionRefused` when the subscription does not allow them. [Subscription](/README.md#subscription) says when, and what counts as usage.
+
 A `Standalone` that lives as long as the process can be closed from a shutdown hook:
 
 ```java

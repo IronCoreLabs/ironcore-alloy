@@ -39,6 +39,8 @@ bench = false
 [features]
 default = ["bindgen"]
 integration_tests = []
+# Runs tests/subscription_console.rs, which needs a real subscription console.
+subscription_integration_tests = []
 bindgen = ["uniffi/cli", "dep:uniffi-bindgen-java"]
 # Takes the subscription console's URL and lease signing keys from IRONCORE_ALLOY_DEV_CONSOLE_URL
 # and IRONCORE_ALLOY_DEV_CONSOLE_PUBLIC_KEY. Release artifacts are built without it.

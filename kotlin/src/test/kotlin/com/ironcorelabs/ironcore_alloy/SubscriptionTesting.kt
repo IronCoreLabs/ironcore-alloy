@@ -39,16 +39,52 @@ class TestSubscription {
 
 private val consoleHttp = java.net.http.HttpClient.newHttpClient()
 private val leaseRequestsField = Regex(""""lease_requests"\s*:\s*(\d+)""")
+private val operationsField = Regex(""""operations"\s*:\s*(\d+)""")
 
-fun leaseRequests(accessKey: AccessKey): Int {
+private fun consoleUri(accessKey: AccessKey, suffix: String = ""): URI {
     val consoleUrl =
             System.getenv("IRONCORE_ALLOY_DEV_CONSOLE_URL")
                     ?: error("IRONCORE_ALLOY_DEV_CONSOLE_URL is not set. Run the tests under mock-console.")
-    val request = HttpRequest.newBuilder(URI.create("$consoleUrl/mock/access-keys/${accessKey.value}")).build()
+    return URI.create("$consoleUrl/mock/access-keys/${accessKey.value}$suffix")
+}
+
+private fun send(request: HttpRequest, expectedStatus: Int): String {
     val response = consoleHttp.send(request, HttpResponse.BodyHandlers.ofString())
-    check(response.statusCode() == 200) { "The mock console answered ${response.statusCode()}: ${response.body()}" }
-    val count = leaseRequestsField.find(response.body()) ?: error("No lease_requests in ${response.body()}")
+    check(response.statusCode() == expectedStatus) { "The mock console answered ${response.statusCode()}: ${response.body()}" }
+    return response.body()
+}
+
+private fun activity(accessKey: AccessKey): String = send(HttpRequest.newBuilder(consoleUri(accessKey)).build(), 200)
+
+fun leaseRequests(accessKey: AccessKey): Int {
+    val body = activity(accessKey)
+    val count = leaseRequestsField.find(body) ?: error("No lease_requests in $body")
     return count.groupValues[1].toInt()
+}
+
+fun operationsReported(accessKey: AccessKey): Int = operationsField.find(activity(accessKey))?.groupValues?.get(1)?.toInt() ?: 0
+
+sealed interface LeaseScript {
+    val json: String
+
+    data class GrantAfter(val delay: Duration) : LeaseScript {
+        override val json
+            get() = """{"delay_ms": ${delay.inWholeMilliseconds}}"""
+    }
+
+    data object RefuseNoActiveSubscription : LeaseScript {
+        override val json = """{"answer": {"refuse": {"error": "refused by the test", "code": "no_active_subscription"}}}"""
+    }
+}
+
+/** Applies from the access key's next lease request. A `Standalone` sends its first on construction. */
+fun scriptLeases(accessKey: AccessKey, script: LeaseScript) {
+    val request =
+            HttpRequest.newBuilder(consoleUri(accessKey, "/lease-script"))
+                    .header("Content-Type", "application/json")
+                    .PUT(HttpRequest.BodyPublishers.ofString(script.json))
+                    .build()
+    send(request, 204)
 }
 
 fun <T> pollUntil(timeout: Duration = 10.seconds, read: () -> T, holds: (T) -> Boolean): T {

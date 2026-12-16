@@ -25,6 +25,8 @@ Runtime.getRuntime().addShutdownHook(Thread { sdk.close() })
 
 Closing is final: vector operations on the SDK's clients throw `AlloyException.SubscriptionException` afterwards. The garbage collector closes a `Standalone` nothing references, so keep a reference to it for as long as its clients are in use.
 
+Vector encryption, decryption and query generation throw `AlloyException.SubscriptionRefused` when the subscription does not allow them. [Subscription](../README.md#subscription) says when, and what counts as usage.
+
 `close()` discards a failure to deliver usage. `sdk.flushUsage()` is a suspend function that reports pending usage, throws an `AlloyException` if it could not be delivered, and keeps the SDK running.
 
 ## Build

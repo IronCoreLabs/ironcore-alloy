@@ -1,3 +1,5 @@
+"""Runs one vector operation when imported and one for each request."""
+
 import asyncio
 import atexit
 import os
@@ -14,6 +16,7 @@ sdk = Standalone(
     standalone_configuration(), Credentials.from_environment().configuration()
 )
 atexit.register(sdk.close)
+asyncio.run(encrypt_vector(sdk.vector()))
 
 
 def app(environ, start_response):
