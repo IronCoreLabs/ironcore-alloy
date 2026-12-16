@@ -7,6 +7,9 @@
 - `Standalone` reports usage to the IronCore subscription console: `close()` reports what is pending and stops the background check-in for good, and `flush_usage()` reports and keeps running. Python's `Standalone` is a context manager. In Kotlin and Java `close()` is the one every generated class already has, so `use { }`, try-with-resources and a shutdown hook report too. Rust has `shutdown().await` for callers inside a Tokio runtime.
 - `Standalone` counts vector operations as Cloaked AI usage: one per vector encrypted or decrypted and one per plaintext vector passed to query generation.
 - The Python, Java and Kotlin packages now declare their license as `AGPL-3.0-only`, matching the Rust crate. They previously declared AGPL v3 or later.
+- TSP error code 212 now decodes as `KmsError::KmsRoleAssumptionMisconfigured` instead of `ServiceError::UnknownError`. TSP 6.1.0 returns it when a tenant's IAM role configuration fails a check before the TSP assumes the role.
+- TSP error code 211 now decodes as `KmsError::UnprocessableRequest` instead of `ServiceError::UnknownError`. The TSP has been able to return it for a while.
+- The `msg` of `AlloyError::TspError` is now the TSP's own message instead of the error variant's description. For IAM role configurations, the TSP's message names the role and external ID and says whether the problem is in the tenant's trust policy or the TSP's own setup.
 
 ### Breaking Changes
 
@@ -24,12 +27,6 @@
   - `StreamingStandardAttachedDecryptor.decrypt_chunk` still takes and returns bytes: it is async, and uniffi lends a buffer only to a synchronous call.
 - `finish()` on `StreamingStandardDecryptor` and `StreamingStandardAttachedDecryptor` returns nothing. It only verifies the tag.
 - Python: the generated module's `uniffi_set_event_loop` is renamed `uniffi_set_default_event_loop`.
-
-## 0.16.4
-
-- TSP error code 212 now decodes as `KmsError::KmsRoleAssumptionMisconfigured` instead of `ServiceError::UnknownError`. TSP 6.1.0 returns it when a tenant's IAM role configuration fails a check before the TSP assumes the role.
-- TSP error code 211 now decodes as `KmsError::UnprocessableRequest` instead of `ServiceError::UnknownError`. The TSP has been able to return it for a while.
-- The `msg` of `AlloyError::TspError` is now the TSP's own message instead of the error variant's description. For IAM role configurations, the TSP's message names the role and external ID and says whether the problem is in the tenant's trust policy or the TSP's own setup.
 
 ## 0.16.3
 
