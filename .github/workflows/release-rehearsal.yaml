@@ -1,0 +1,45 @@
+name: Release Build Rehearsal
+on:
+  pull_request:
+
+jobs:
+  generate-cdylibs:
+    uses: IronCoreLabs/workflows/.github/workflows/rust-artifact.yaml@rust-artifact-v0.0.0
+    with:
+      os_matrix: '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-15-intel", "macos-15"]'
+      build_matrix_build_args: '["--features owned-runtime"]'
+      build_profile: "release"
+    secrets: inherit
+
+  python-wheels:
+    needs: generate-cdylibs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: ${{ github.workspace }}/python/ironcore-alloy
+      - name: Rename directories
+        run: |
+          mv ubuntu-24.04- linux-x86-64
+          mv ubuntu-24.04-arm- linux-arm
+          mv macos-15-intel- darwin-x86-64
+          mv macos-15- darwin-aarch64
+        working-directory: python/ironcore-alloy
+      - name: Generate Python files
+        run: cargo run --bin uniffi-bindgen generate ../linux-x86-64/libironcore_alloy.so --language python --out-dir .
+        working-directory: python/ironcore-alloy/ironcore_alloy
+      - name: Install hatch
+        run: pipx install hatch
+      - name: Make wheels
+        run: |
+          archs="darwin-aarch64 darwin-x86-64 linux-arm linux-x86-64"
+          for arch in $archs; do
+            mv ../$arch/* ./
+            CDYLIB_PLATFORM=$arch hatch build -t wheel
+            rm libironcore_alloy.*
+          done
+        working-directory: python/ironcore-alloy/ironcore_alloy
+      - name: List wheels
+        run: ls -l dist/*.whl
+        working-directory: python/ironcore-alloy
